@@ -10,7 +10,8 @@ services:
     environment:
       DATABASE_URL: sqlite+aiosqlite:////app/data/tracebox.db
     ports:
-      - "127.0.0.1:8090:8090"
+      - "127.0.0.1:8095:8090"
+      - "172.17.0.1:8095:8090"
     volumes:
       - ./data:/app/data
     mem_limit: 256m
