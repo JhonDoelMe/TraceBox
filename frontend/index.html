@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark light" />
+  <title>TraceBox — Error Tracker</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/static/css/app.css" />
+</head>
+<body>
+  <!-- Login Screen -->
+  <section id="loginView" class="login-shell hidden">
+    <div class="login-card">
+      <div class="login-brand">
+        <img src="/static/icons/logo.svg" alt="TraceBox" width="44" height="44" />
+        <div>
+          <h1>TraceBox</h1>
+          <p class="muted">Self-hosted error tracker</p>
+        </div>
+      </div>
+      <form id="loginForm" class="form-stack">
+        <label class="field">
+          <span>Логін</span>
+          <input id="loginUsername" type="text" autocomplete="username" required />
+        </label>
+        <label class="field">
+          <span>Пароль</span>
+          <input id="loginPassword" type="password" autocomplete="current-password" required />
+        </label>
+        <label class="checkbox-row">
+          <input id="loginRemember" type="checkbox" checked />
+          <span>Запам'ятати мене (30 днів)</span>
+        </label>
+        <div id="loginError" class="alert-error hidden"></div>
+        <button type="submit" class="btn btn-primary btn-full">Увійти</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Main App Shell -->
+  <div id="appShell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <a href="#issues" class="brand-link" id="brandHomeLink">
+          <img src="/static/icons/logo.svg" alt="TraceBox" width="28" height="28" />
+          <span class="brand-name">TraceBox</span>
+        </a>
+        <nav class="nav-tabs">
+          <button class="nav-tab active" data-tab="issues">Помилки</button>
+          <button class="nav-tab" data-tab="projects">Проєкти та ключі</button>
+          <button class="nav-tab" data-tab="profile">Профіль</button>
+        </nav>
+      </div>
+      <div class="topbar-right">
+        <span id="currentUserBadge" class="user-pill"></span>
+        <button id="themeToggleBtn" class="btn btn-ghost btn-sm" title="Змінити тему">🌓</button>
+        <button id="logoutBtn" class="btn btn-ghost btn-sm">Вийти</button>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Issues List View -->
+      <section id="tabIssues" class="tab-panel">
+        <div class="toolbar">
+          <select id="filterProject" class="input-sm">
+            <option value="">Усі проєкти</option>
+          </select>
+          <div class="status-pills" id="filterStatusGroup">
+            <button class="pill active" data-status="unresolved">Відкриті</button>
+            <button class="pill" data-status="resolved">Вирішені</button>
+            <button class="pill" data-status="ignored">Ігноровані</button>
+            <button class="pill" data-status="all">Усі</button>
+          </div>
+          <select id="filterLevel" class="input-sm">
+            <option value="">Рівень: усі</option>
+            <option value="fatal">fatal</option>
+            <option value="error">error</option>
+            <option value="warning">warning</option>
+            <option value="info">info</option>
+          </select>
+          <select id="filterSort" class="input-sm">
+            <option value="last_seen">Сорт: останні</option>
+            <option value="events_count">Сорт: найчастіші</option>
+            <option value="first_seen">Сорт: нові</option>
+          </select>
+          <input id="filterQuery" class="input-sm search-input" type="search" placeholder="Пошук по заголовку або файлу..." />
+          <button id="refreshIssuesBtn" class="btn btn-secondary btn-sm">↻ Оновити</button>
+        </div>
+
+        <div id="issuesList" class="issues-list"></div>
+        <div id="issuesPagination" class="pagination-bar"></div>
+      </section>
+
+      <!-- Issue Detail View -->
+      <section id="issueDetailView" class="tab-panel hidden">
+        <div class="detail-top-bar">
+          <button id="backToIssuesBtn" class="btn btn-ghost btn-sm">← Назад до списку</button>
+          <div class="detail-actions">
+            <button id="copyAiReportBtn" class="btn btn-secondary btn-sm">📋 Копіювати звіт для AI</button>
+            <button id="btnResolveIssue" class="btn btn-success btn-sm">✓ Вирішити</button>
+            <button id="btnIgnoreIssue" class="btn btn-secondary btn-sm">Ігнорувати</button>
+            <button id="btnReopenIssue" class="btn btn-secondary btn-sm hidden">Перевідкрити</button>
+            <button id="btnDeleteIssue" class="btn btn-danger btn-sm hidden">Видалити</button>
+          </div>
+        </div>
+        <div id="issueDetailContent"></div>
+      </section>
+
+      <!-- Projects & API Keys View -->
+      <section id="tabProjects" class="tab-panel hidden">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2>Проєкти</h2>
+            </div>
+            <div id="projectsList" class="stack-sm"></div>
+
+            <div id="createProjectBox" class="divider-top hidden">
+              <h3>Новий проєкт</h3>
+              <form id="createProjectForm" class="form-grid">
+                <input id="projName" type="text" placeholder="Назва (напр. SD-GEN016)" required />
+                <input id="projSlug" type="text" placeholder="Slug (напр. sd-gen016)" required />
+                <select id="projPlatform">
+                  <option value="python">Python / FastAPI</option>
+                  <option value="javascript">JavaScript / Web</option>
+                  <option value="android">Android / Capacitor</option>
+                  <option value="other">Інше</option>
+                </select>
+                <input id="projRetention" type="number" min="1" max="365" value="30" title="Зберігати події (днів)" />
+                <button type="submit" class="btn btn-primary btn-sm">Створити проєкт</button>
+              </form>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2 id="keysPanelTitle">API-ключі проєкту</h2>
+            </div>
+            <div id="newKeyBanner" class="secret-banner hidden"></div>
+            <div id="keysList" class="stack-sm">
+              <p class="muted">Оберіть проєкт ліворуч, щоб переглянути або створити API-ключі.</p>
+            </div>
+            <div id="createKeyBox" class="divider-top hidden">
+              <h3>Згенерувати API-ключ</h3>
+              <form id="createKeyForm" class="form-grid">
+                <input id="keyLabel" type="text" placeholder="Мітка (напр. backend-prod)" required />
+                <select id="keyType">
+                  <option value="server">Server (бекенд)</option>
+                  <option value="browser">Browser (фронтенд / JS)</option>
+                </select>
+                <input id="keyOrigins" type="text" placeholder="Allowed Origins (через кому, для browser)" />
+                <input id="keyRpm" type="number" min="1" max="10000" value="120" title="Ліміт запитів/хв" />
+                <button type="submit" class="btn btn-primary btn-sm">Згенерувати ключ</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Profile & Admin Users View -->
+      <section id="tabProfile" class="tab-panel hidden">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header"><h2>Зміна пароля</h2></div>
+            <form id="changePasswordForm" class="form-stack">
+              <label class="field">
+                <span>Поточний пароль</span>
+                <input id="curPassword" type="password" required />
+              </label>
+              <label class="field">
+                <span>Новий пароль (мін. 8 символів)</span>
+                <input id="newPassword" type="password" minlength="8" required />
+              </label>
+              <button type="submit" class="btn btn-primary btn-sm">Оновити пароль</button>
+            </form>
+          </div>
+
+          <div id="adminUsersCard" class="card hidden">
+            <div class="card-header"><h2>Користувачі (тільки адмін)</h2></div>
+            <div id="usersList" class="stack-sm"></div>
+            <div class="divider-top">
+              <h3>Додати користувача</h3>
+              <form id="createUserForm" class="form-grid">
+                <input id="newUsername" type="text" placeholder="Логін" minlength="3" required />
+                <input id="newUserPassword" type="password" placeholder="Пароль (мін. 8)" minlength="8" required />
+                <select id="newUserRole">
+                  <option value="member">member (перегляд / статуси)</option>
+                  <option value="admin">admin (повний доступ)</option>
+                </select>
+                <button type="submit" class="btn btn-primary btn-sm">Створити</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/js/app.js"></script>
+</body>
+</html>

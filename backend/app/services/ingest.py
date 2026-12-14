@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import ApiKey, Event, Issue
+from app.schemas import IngestEventRequest, IngestEventResponse
+from app.services.fingerprint import build_issue_title, compute_fingerprint, derive_culprit
+from app.services.sanitizer import sanitize_string, sanitize_value
+
+
+def _to_utc(dt: datetime | None) -> datetime:
+    if dt is None:
+        return datetime.now(timezone.utc)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _dumps_or_none(data: object | None) -> str | None:
+    if data is None:
+        return None
+    return json.dumps(data, ensure_ascii=False, default=str)
+
+
+async def ingest_event(
+    db: AsyncSession,
+    api_key: ApiKey,
+    payload: IngestEventRequest,
+) -> IngestEventResponse:
+    now = datetime.now(timezone.utc)
+    event_ts = _to_utc(payload.timestamp)
+    event_uid = payload.event_id.strip() if payload.event_id else str(uuid.uuid4())
+
+    sanitized_message = sanitize_string(payload.message, max_len=8192)
+    sanitized_stack = (
+        [sanitize_value(f.model_dump()) for f in payload.stacktrace]
+        if payload.stacktrace
+        else None
+    )
+    sanitized_request = sanitize_value(payload.request) if payload.request is not None else None
+    sanitized_user = sanitize_value(payload.user) if payload.user is not None else None
+    sanitized_tags = sanitize_value(payload.tags) if payload.tags is not None else None
+    sanitized_extra = sanitize_value(payload.extra) if payload.extra is not None else None
+    sanitized_breadcrumbs = (
+        [sanitize_value(b.model_dump(mode="json")) for b in payload.breadcrumbs]
+        if payload.breadcrumbs
+        else None
+    )
+
+    fingerprint = compute_fingerprint(api_key.project_id, payload)
+    title = sanitize_string(build_issue_title(payload), max_len=255)
+    culprit = derive_culprit(payload)
+
+    issue = await _upsert_issue(
+        db=db,
+        project_id=api_key.project_id,
+        fingerprint=fingerprint,
+        title=title,
+        culprit=culprit,
+        level=payload.level,
+        event_ts=event_ts,
+        environment=payload.environment,
+        release=payload.release,
+    )
+
+    event = Event(
+        event_id=event_uid,
+        project_id=api_key.project_id,
+        issue_id=issue.id,
+        timestamp=event_ts,
+        environment=payload.environment,
+        release=payload.release,
+        platform=payload.platform,
+        level=payload.level,
+        exception_type=payload.exception_type,
+        message=sanitized_message,
+        stacktrace_json=_dumps_or_none(sanitized_stack),
+        request_json=_dumps_or_none(sanitized_request),
+        user_json=_dumps_or_none(sanitized_user),
+        tags_json=_dumps_or_none(sanitized_tags),
+        extra_json=_dumps_or_none(sanitized_extra),
+        breadcrumbs_json=_dumps_or_none(sanitized_breadcrumbs),
+    )
+    db.add(event)
+
+    api_key.last_used_at = now
+    await db.commit()
+
+    return IngestEventResponse(event_id=event.event_id, issue_id=issue.id, status="accepted")
+
+
+async def _upsert_issue(
+    *,
+    db: AsyncSession,
+    project_id: int,
+    fingerprint: str,
+    title: str,
+    culprit: str | None,
+    level: str,
+    event_ts: datetime,
+    environment: str,
+    release: str | None,
+) -> Issue:
+    stmt = select(Issue).where(
+        Issue.project_id == project_id,
+        Issue.fingerprint == fingerprint,
+    )
+    issue = (await db.execute(stmt)).scalar_one_or_none()
+    if issue is None:
+        issue = Issue(
+            project_id=project_id,
+            fingerprint=fingerprint,
+            title=title,
+            culprit=culprit,
+            level=level,
+            status="unresolved",
+            is_regression=False,
+            events_count=1,
+            first_seen=event_ts,
+            last_seen=event_ts,
+            last_environment=environment,
+            last_release=release,
+        )
+        db.add(issue)
+        try:
+            await db.flush()
+            return issue
+        except IntegrityError:
+            await db.rollback()
+            issue = (await db.execute(stmt)).scalar_one()
+
+    issue.events_count += 1
+    if event_ts >= _to_utc(issue.last_seen):
+        issue.last_seen = event_ts
+        issue.last_environment = environment
+        if release:
+            issue.last_release = release
+    if issue.status == "resolved":
+        issue.status = "unresolved"
+        issue.is_regression = True
+    await db.flush()
+    return issue

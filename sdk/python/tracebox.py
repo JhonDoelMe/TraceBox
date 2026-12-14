@@ -1,0 +1,293 @@
+"""TraceBox Python micro-SDK (zero external dependencies).
+
+Copy this single file into any Python/FastAPI project and initialize once on startup:
+
+    import tracebox
+    tracebox.init(
+        url="https://fix.sdgen.pp.ua",
+        api_key="tbx_...",
+        environment="production",
+        release="6.6.4",
+    )
+    tracebox.install_fastapi(app)
+"""
+from __future__ import annotations
+
+import json
+import linecache
+import logging
+import os
+import queue
+import sys
+import threading
+import traceback
+import urllib.error
+import urllib.request
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+logger = logging.getLogger("tracebox.sdk")
+
+_SENSITIVE_HEADERS = frozenset(
+    {
+        "authorization",
+        "cookie",
+        "set-cookie",
+        "x-api-key",
+        "proxy-authorization",
+    }
+)
+
+
+class _TraceBoxClient:
+    def __init__(
+        self,
+        *,
+        url: str,
+        api_key: str,
+        environment: str = "production",
+        release: str | None = None,
+        platform: str = "python",
+        in_app_prefixes: tuple[str, ...] = (),
+        timeout: float = 3.0,
+        max_queue_size: int = 100,
+    ) -> None:
+        self.ingest_url = url.rstrip("/") + "/api/v1/ingest"
+        self.api_key = api_key
+        self.environment = environment
+        self.release = release
+        self.platform = platform
+        self.in_app_prefixes = in_app_prefixes
+        self.timeout = timeout
+        self._queue: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=max_queue_size)
+        self._stop_event = threading.Event()
+        self._worker = threading.Thread(
+            target=self._run_worker, name="tracebox-sender", daemon=True
+        )
+        self._worker.start()
+
+    def enqueue(self, payload: dict[str, Any]) -> bool:
+        try:
+            self._queue.put_nowait(payload)
+            return True
+        except queue.Full:
+            return False
+
+    def flush(self, timeout: float = 2.0) -> None:
+        done = threading.Event()
+
+        def _wait() -> None:
+            self._queue.join()
+            done.set()
+
+        t = threading.Thread(target=_wait, daemon=True)
+        t.start()
+        done.wait(timeout=timeout)
+
+    def close(self) -> None:
+        self._stop_event.set()
+
+    def _send(self, payload: dict[str, Any]) -> None:
+        data = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        req = urllib.request.Request(
+            self.ingest_url,
+            data=data,
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                "X-API-Key": self.api_key,
+                "User-Agent": "tracebox-python/0.1.0",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                resp.read(64)
+        except Exception as exc:
+            # Fail-safe: never crash host application if tracker is unreachable
+            logger.debug("TraceBox send failed: %s", exc)
+
+    def _run_worker(self) -> None:
+        while not self._stop_event.is_set():
+            try:
+                payload = self._queue.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            try:
+                self._send(payload)
+            finally:
+                self._queue.task_done()
+
+
+_client: _TraceBoxClient | None = None
+
+
+def init(
+    *,
+    url: str,
+    api_key: str,
+    environment: str = "production",
+    release: str | None = None,
+    platform: str = "python",
+    in_app_prefixes: list[str] | tuple[str, ...] | None = None,
+    timeout: float = 3.0,
+) -> None:
+    """Initialize global TraceBox client. No-op if url or api_key is empty."""
+    global _client
+    if not url or not api_key:
+        _client = None
+        return
+    prefixes = tuple(os.path.normpath(p) for p in (in_app_prefixes or ()))
+    _client = _TraceBoxClient(
+        url=url,
+        api_key=api_key,
+        environment=environment,
+        release=release,
+        platform=platform,
+        in_app_prefixes=prefixes,
+        timeout=timeout,
+    )
+
+
+def _is_in_app(filename: str, prefixes: tuple[str, ...]) -> bool:
+    norm = os.path.normpath(filename)
+    if prefixes:
+        return any(norm.startswith(p) for p in prefixes)
+    lower = norm.lower().replace("\\", "/")
+    if "/site-packages/" in lower or "/dist-packages/" in lower or "/lib/python" in lower:
+        return False
+    return True
+
+
+def _extract_stacktrace(exc: BaseException, prefixes: tuple[str, ...]) -> list[dict[str, Any]]:
+    frames: list[dict[str, Any]] = []
+    tb = exc.__traceback__
+    if tb is None:
+        return frames
+    for summary in traceback.extract_tb(tb):
+        line = summary.line or linecache.getline(summary.filename, summary.lineno).strip() or None
+        frames.append(
+            {
+                "filename": summary.filename,
+                "function": summary.name,
+                "lineno": summary.lineno,
+                "context_line": line,
+                "in_app": _is_in_app(summary.filename, prefixes),
+            }
+        )
+    return frames
+
+
+def capture_exception(
+    exc: BaseException | None = None,
+    *,
+    level: str = "error",
+    request: dict[str, Any] | None = None,
+    user: dict[str, Any] | None = None,
+    tags: dict[str, str] | None = None,
+    extra: dict[str, Any] | None = None,
+    breadcrumbs: list[dict[str, Any]] | None = None,
+    fingerprint: list[str] | None = None,
+) -> str | None:
+    """Capture an exception and enqueue it for background delivery."""
+    if _client is None:
+        return None
+    if exc is None:
+        _, active_exc, _ = sys.exc_info()
+        if active_exc is None:
+            return None
+        exc = active_exc
+
+    event_id = str(uuid.uuid4())
+    exc_type = type(exc).__name__
+    message = str(exc) or exc_type
+    payload: dict[str, Any] = {
+        "event_id": event_id,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "level": level,
+        "environment": _client.environment,
+        "release": _client.release,
+        "platform": _client.platform,
+        "exception_type": exc_type,
+        "message": message,
+        "stacktrace": _extract_stacktrace(exc, _client.in_app_prefixes),
+        "request": request,
+        "user": user,
+        "tags": tags,
+        "extra": extra,
+        "breadcrumbs": breadcrumbs,
+        "fingerprint": fingerprint,
+    }
+    _client.enqueue(payload)
+    return event_id
+
+
+def capture_message(
+    message: str,
+    *,
+    level: str = "info",
+    request: dict[str, Any] | None = None,
+    user: dict[str, Any] | None = None,
+    tags: dict[str, str] | None = None,
+    extra: dict[str, Any] | None = None,
+    fingerprint: list[str] | None = None,
+) -> str | None:
+    if _client is None:
+        return None
+    event_id = str(uuid.uuid4())
+    payload: dict[str, Any] = {
+        "event_id": event_id,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "level": level,
+        "environment": _client.environment,
+        "release": _client.release,
+        "platform": _client.platform,
+        "message": message,
+        "request": request,
+        "user": user,
+        "tags": tags,
+        "extra": extra,
+        "fingerprint": fingerprint,
+    }
+    _client.enqueue(payload)
+    return event_id
+
+
+def flush(timeout: float = 2.0) -> None:
+    if _client is not None:
+        _client.flush(timeout=timeout)
+
+
+class TraceBoxASGIMiddleware:
+    """ASGI middleware for FastAPI / Starlette that captures unhandled exceptions."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope.get("type") != "http":
+            await self.app(scope, receive, send)
+            return
+        try:
+            await self.app(scope, receive, send)
+        except Exception as exc:
+            headers: dict[str, str] = {}
+            for raw_k, raw_v in scope.get("headers") or ():
+                k = raw_k.decode("latin-1").lower()
+                if k in _SENSITIVE_HEADERS:
+                    headers[k] = "[REDACTED]"
+                else:
+                    headers[k] = raw_v.decode("latin-1")
+            req_ctx = {
+                "method": scope.get("method"),
+                "path": scope.get("path"),
+                "query_string": (scope.get("query_string") or b"").decode("latin-1"),
+                "headers": headers,
+            }
+            capture_exception(exc, request=req_ctx)
+            raise
+
+
+def install_fastapi(app: Any) -> None:
+    """Attach TraceBox ASGI middleware to a FastAPI/Starlette app."""
+    app.add_middleware(TraceBoxASGIMiddleware)

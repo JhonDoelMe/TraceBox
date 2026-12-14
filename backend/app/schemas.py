@@ -1,0 +1,240 @@
+from __future__ import annotations
+
+import re
+from datetime import datetime
+from typing import Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+LevelType = Literal["fatal", "error", "warning", "info", "debug"]
+IssueStatusType = Literal["unresolved", "resolved", "ignored"]
+KeyType = Literal["server", "browser"]
+RoleType = Literal["admin", "member"]
+
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{1,62}[a-z0-9]$")
+
+
+# --- Ingest ---
+
+class StackFrame(BaseModel):
+    filename: str = Field(..., max_length=512)
+    function: str | None = Field(default=None, max_length=256)
+    lineno: int | None = Field(default=None, ge=0)
+    colno: int | None = Field(default=None, ge=0)
+    context_line: str | None = Field(default=None, max_length=1024)
+    in_app: bool = True
+
+
+class Breadcrumb(BaseModel):
+    timestamp: datetime | None = None
+    category: str = Field(default="default", max_length=64)
+    message: str | None = Field(default=None, max_length=1024)
+    level: LevelType = "info"
+    data: dict[str, Any] | None = None
+
+
+class IngestEventRequest(BaseModel):
+    event_id: str | None = Field(default=None, max_length=36)
+    timestamp: datetime | None = None
+    level: LevelType = "error"
+    environment: str = Field(default="production", max_length=64)
+    release: str | None = Field(default=None, max_length=64)
+    platform: str = Field(default="other", max_length=32)
+
+    exception_type: str | None = Field(default=None, max_length=128)
+    message: str = Field(..., min_length=1, max_length=8192)
+    culprit: str | None = Field(default=None, max_length=255)
+    fingerprint: list[str] | None = Field(default=None, max_length=10)
+
+    stacktrace: list[StackFrame] | None = Field(default=None, max_length=150)
+    request: dict[str, Any] | None = None
+    user: dict[str, Any] | None = None
+    tags: dict[str, str] | None = None
+    extra: dict[str, Any] | None = None
+    breadcrumbs: list[Breadcrumb] | None = Field(default=None, max_length=50)
+
+    @field_validator("environment", "platform")
+    @classmethod
+    def _strip_lower(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        return cleaned or "unknown"
+
+
+class IngestEventResponse(BaseModel):
+    event_id: str
+    issue_id: int
+    status: str = "accepted"
+
+
+# --- Auth & Users ---
+
+class LoginRequest(BaseModel):
+    username: str = Field(..., min_length=1, max_length=64)
+    password: str = Field(..., min_length=1, max_length=128)
+    remember_me: bool = False
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1, max_length=128)
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class UserCreateRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=64)
+    password: str = Field(..., min_length=8, max_length=128)
+    role: RoleType = "member"
+
+
+class UserResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    role: str
+    is_active: bool
+    created_at: datetime
+
+
+class LoginResponse(BaseModel):
+    user: UserResponse
+    access_token: str
+
+
+# --- Projects & API Keys ---
+
+class ProjectCreateRequest(BaseModel):
+    name: str = Field(..., min_length=2, max_length=120)
+    slug: str = Field(..., min_length=3, max_length=64)
+    platform: str = Field(default="other", max_length=32)
+    retention_days: int = Field(default=30, ge=1, le=365)
+
+    @field_validator("slug")
+    @classmethod
+    def _validate_slug(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if not _SLUG_RE.match(cleaned):
+            raise ValueError("Slug must be 3-64 lowercase alphanumeric characters or hyphens")
+        return cleaned
+
+
+class ProjectUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    platform: str | None = Field(default=None, max_length=32)
+    retention_days: int | None = Field(default=None, ge=1, le=365)
+
+
+class ProjectResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    slug: str
+    name: str
+    platform: str
+    retention_days: int
+    created_at: datetime
+    unresolved_count: int = 0
+
+
+class ApiKeyCreateRequest(BaseModel):
+    label: str = Field(default="default", min_length=1, max_length=80)
+    key_type: KeyType = "server"
+    allowed_origins: str | None = Field(default=None, max_length=1024)
+    rate_limit_rpm: int = Field(default=120, ge=1, le=10000)
+
+
+class ApiKeyResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_id: int
+    label: str
+    key_prefix: str
+    key_type: str
+    allowed_origins: str | None
+    rate_limit_rpm: int
+    is_active: bool
+    last_used_at: datetime | None
+    created_at: datetime
+
+
+class ApiKeyCreatedResponse(ApiKeyResponse):
+    raw_key: str
+
+
+# --- Issues & Events ---
+
+class IssueListItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_id: int
+    project_slug: str = ""
+    project_name: str = ""
+    title: str
+    culprit: str | None
+    level: str
+    status: str
+    is_regression: bool
+    events_count: int
+    first_seen: datetime
+    last_seen: datetime
+    last_environment: str
+    last_release: str | None
+
+
+class IssueListResponse(BaseModel):
+    items: list[IssueListItem]
+    total: int
+    page: int
+    page_size: int
+
+
+class IssueStatusUpdateRequest(BaseModel):
+    status: IssueStatusType
+
+
+class EventDetail(BaseModel):
+    id: int
+    event_id: str
+    project_id: int
+    issue_id: int
+    timestamp: datetime
+    environment: str
+    release: str | None
+    platform: str
+    level: str
+    exception_type: str | None
+    message: str
+    stacktrace: list[dict[str, Any]] | None = None
+    request: dict[str, Any] | None = None
+    user: dict[str, Any] | None = None
+    tags: dict[str, Any] | None = None
+    extra: dict[str, Any] | None = None
+    breadcrumbs: list[dict[str, Any]] | None = None
+
+
+class SparklineBucket(BaseModel):
+    hour: str
+    count: int
+
+
+class IssueDetailResponse(BaseModel):
+    issue: IssueListItem
+    sparkline_24h: list[SparklineBucket]
+    latest_event: EventDetail | None
+    total_stored_events: int
+
+
+class EventListItem(BaseModel):
+    id: int
+    event_id: str
+    timestamp: datetime
+    environment: str
+    release: str | None
+    level: str
+    message: str
+
+
+class EventListResponse(BaseModel):
+    items: list[EventListItem]
+    total: int
