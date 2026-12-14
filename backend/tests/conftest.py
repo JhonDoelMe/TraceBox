@@ -53,6 +53,8 @@ async def client(test_settings: Settings, monkeypatch: pytest.MonkeyPatch) -> As
     monkeypatch.setattr("app.routers.ingest.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.health.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.auth.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.routers.projects.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.routers.legal.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.deps.get_settings", lambda: test_settings)
     app = create_app(test_settings)
     transport = httpx.ASGITransport(app=app)

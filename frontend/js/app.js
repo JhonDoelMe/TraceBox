@@ -7,11 +7,17 @@
     selectedProjectId: null,
     issuesPage: 1,
     issuesStatus: "unresolved",
+    issuesItems: [],
+    selectedIssueIds: new Set(),
     currentIssueDetail: null,
     currentEventsList: [],
     currentEventIdx: 0,
     currentEventDetail: null,
+    currentNotes: [],
     showLibFrames: false,
+    quickstartLang: "python",
+    revealedKeys: new Map(),
+    deferredInstallPrompt: null,
   };
 
   const $ = (id) => document.getElementById(id);
@@ -35,6 +41,15 @@
     toastTimer = setTimeout(() => el.classList.add("hidden"), 2800);
   }
 
+  async function copyText(text, okMsg = "Скопійовано в буфер") {
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast(okMsg);
+    } catch {
+      showToast("Не вдалося скопіювати");
+    }
+  }
+
   function formatTimeAgo(iso) {
     if (!iso) return "—";
     const diffSec = Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 1000));
@@ -42,6 +57,14 @@
     if (diffSec < 3600) return `${Math.floor(diffSec / 60)}хв тому`;
     if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}год тому`;
     return `${Math.floor(diffSec / 86400)}дн тому`;
+  }
+
+  function formatRemaining(seconds) {
+    if (!seconds || seconds <= 0) return "";
+    const hours = Math.floor(seconds / 3600);
+    const mins = Math.floor((seconds % 3600) / 60);
+    if (hours >= 1) return `${hours} год ${mins} хв`;
+    return `${Math.max(1, mins)} хв`;
   }
 
   function formatDateTime(iso) {
@@ -70,19 +93,63 @@
     return data;
   }
 
-  /* Theme */
+  /* 3-Mode Theme: auto -> dark -> light */
+  const THEME_LABELS = { auto: "🌓 Авто", dark: "🌙 Темна", light: "☀️ Світла" };
+  function applyTheme(mode) {
+    const effective =
+      mode === "auto"
+        ? window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches
+          ? "light"
+          : "dark"
+        : mode;
+    document.documentElement.setAttribute("data-theme", effective);
+    const meta = $("metaThemeColor");
+    if (meta) meta.setAttribute("content", effective === "light" ? "#ffffff" : "#0f172a");
+    const btn = $("themeToggleBtn");
+    if (btn) btn.textContent = THEME_LABELS[mode] || THEME_LABELS.auto;
+  }
+
   function initTheme() {
-    const saved = localStorage.getItem("tracebox_theme");
-    if (saved === "light" || saved === "dark") {
-      document.documentElement.setAttribute("data-theme", saved);
-    } else if (window.matchMedia("(prefers-color-scheme: light)").matches) {
-      document.documentElement.setAttribute("data-theme", "light");
+    let mode = localStorage.getItem("tracebox_theme_mode") || "auto";
+    if (!THEME_LABELS[mode]) mode = "auto";
+    applyTheme(mode);
+
+    if (window.matchMedia) {
+      window.matchMedia("(prefers-color-scheme: light)").addEventListener("change", () => {
+        if ((localStorage.getItem("tracebox_theme_mode") || "auto") === "auto") {
+          applyTheme("auto");
+        }
+      });
     }
+
     $("themeToggleBtn").addEventListener("click", () => {
-      const cur = document.documentElement.getAttribute("data-theme") || "dark";
-      const next = cur === "dark" ? "light" : "dark";
-      document.documentElement.setAttribute("data-theme", next);
-      localStorage.setItem("tracebox_theme", next);
+      const order = ["auto", "dark", "light"];
+      const cur = localStorage.getItem("tracebox_theme_mode") || "auto";
+      const next = order[(order.indexOf(cur) + 1) % order.length];
+      localStorage.setItem("tracebox_theme_mode", next);
+      applyTheme(next);
+      showToast(`Тема: ${THEME_LABELS[next]}`);
+    });
+  }
+
+  /* PWA Service Worker & Install Prompt */
+  function initPwa() {
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("/sw.js").catch(() => {});
+      });
+    }
+    window.addEventListener("beforeinstallprompt", (e) => {
+      e.preventDefault();
+      state.deferredInstallPrompt = e;
+      $("pwaInstallBtn")?.classList.remove("hidden");
+    });
+    $("pwaInstallBtn")?.addEventListener("click", async () => {
+      if (!state.deferredInstallPrompt) return;
+      state.deferredInstallPrompt.prompt();
+      await state.deferredInstallPrompt.userChoice;
+      state.deferredInstallPrompt = null;
+      $("pwaInstallBtn").classList.add("hidden");
     });
   }
 
@@ -103,6 +170,7 @@
     $("createProjectBox").classList.toggle("hidden", !isAdmin);
     $("adminUsersCard").classList.toggle("hidden", !isAdmin);
     $("btnDeleteIssue").classList.toggle("hidden", !isAdmin);
+    $("bulkDeleteBtn").classList.toggle("hidden", !isAdmin);
 
     await loadProjects();
     switchTab("issues");
@@ -110,6 +178,7 @@
 
   async function boot() {
     initTheme();
+    initPwa();
     bindEvents();
     try {
       const user = await api("/api/v1/auth/me");
@@ -128,12 +197,28 @@
     $("tabProjects").classList.toggle("hidden", tabName !== "projects");
     $("tabProfile").classList.toggle("hidden", tabName !== "profile");
 
-    if (tabName === "issues") loadIssues();
+    if (tabName === "issues") {
+      loadStats();
+      loadIssues();
+    }
     if (tabName === "projects") loadProjects(true);
     if (tabName === "profile" && state.user?.role === "admin") loadUsers();
   }
 
-  /* Projects & Keys */
+  /* KPI Stats */
+  async function loadStats() {
+    const projId = $("filterProject").value;
+    const qs = projId ? `?project_id=${encodeURIComponent(projId)}` : "";
+    try {
+      const st = await api(`/api/v1/issues/stats${qs}`);
+      $("kpiUnresolved").textContent = String(st.unresolved_count);
+      $("kpiEvents24h").textContent = String(st.events_24h);
+      $("kpiRegressions").textContent = String(st.regressions_count);
+      $("kpiProjects").textContent = String(st.active_projects_count);
+    } catch (_) {}
+  }
+
+  /* Projects & Keys (with 48h Reveal + Test Event + Quickstart) */
   async function loadProjects(renderPanel = false) {
     state.projects = await api("/api/v1/projects");
     const select = $("filterProject");
@@ -173,10 +258,21 @@
     list.querySelectorAll("[data-proj-id]").forEach((el) => {
       el.addEventListener("click", () => {
         state.selectedProjectId = Number(el.dataset.projId);
+        state.revealedKeys.clear();
         renderProjectsPanel();
         loadProjectKeys(state.selectedProjectId);
       });
     });
+  }
+
+  function renderQuickstart(apiKeyPlaceholder = "tbx_YOUR_API_KEY") {
+    const origin = window.location.origin;
+    const snippets = {
+      python: `import tracebox\n\ntracebox.init(\n    url="${origin}",\n    api_key="${apiKeyPlaceholder}",\n    environment="production",\n    release="1.0.0",\n)\ntracebox.install_fastapi(app)`,
+      js: `<script src="/js/tracebox.js"></script>\n<script>\n  TraceBox.init({\n    url: "${origin}",\n    apiKey: "${apiKeyPlaceholder}",\n    environment: "production",\n    release: "1.0.0"\n  });\n</script>`,
+      curl: `curl -X POST "${origin}/api/v1/ingest" \\\n  -H "Content-Type: application/json" \\\n  -H "X-API-Key: ${apiKeyPlaceholder}" \\\n  -d '{"level":"error","environment":"production","exception_type":"TestError","message":"Hello TraceBox"}'`,
+    };
+    $("quickstartCode").textContent = snippets[state.quickstartLang] || snippets.python;
   }
 
   async function loadProjectKeys(projectId) {
@@ -184,13 +280,20 @@
     $("keysPanelTitle").textContent = proj ? `API-ключі: ${proj.name}` : "API-ключі проєкту";
     $("newKeyBanner").classList.add("hidden");
 
-    if (state.user?.role !== "admin") {
+    const isAdmin = state.user?.role === "admin";
+    $("sendTestEventBtn").classList.toggle("hidden", !isAdmin);
+
+    if (!isAdmin) {
       $("keysList").innerHTML = '<p class="muted">Керування ключами доступне лише адміністратору.</p>';
       $("createKeyBox").classList.add("hidden");
+      $("quickstartBox").classList.add("hidden");
       return;
     }
 
     $("createKeyBox").classList.remove("hidden");
+    $("quickstartBox").classList.remove("hidden");
+    renderQuickstart();
+
     const keys = await api(`/api/v1/projects/${projectId}/keys`);
     const container = $("keysList");
     if (!keys.length) {
@@ -198,37 +301,103 @@
       return;
     }
     container.innerHTML = keys
-      .map(
-        (k) => `
+      .map((k) => {
+        const revealed = state.revealedKeys.get(k.id);
+        const revealMeta = k.can_reveal
+          ? `<span class="badge badge-info">⏱ ще ${escapeHtml(formatRemaining(k.reveal_remaining_seconds))}</span>`
+          : k.is_active
+          ? '<span class="badge">🔒 прев\'ю сховано</span>'
+          : "";
+
+        return `
         <div class="list-item">
-          <div>
-            <strong>${escapeHtml(k.label)}</strong>
-            <span class="badge">${escapeHtml(k.key_type)}</span>
-            ${k.is_active ? "" : '<span class="badge badge-error">відкликано</span>'}
+          <div style="flex: 1; min-width: 200px;">
+            <div>
+              <strong>${escapeHtml(k.label)}</strong>
+              <span class="badge">${escapeHtml(k.key_type)}</span>
+              ${k.is_active ? revealMeta : '<span class="badge badge-error">відкликано</span>'}
+            </div>
             <div class="muted mono">${escapeHtml(k.key_prefix)}•••••••• · ${k.rate_limit_rpm} rpm</div>
             ${k.allowed_origins ? `<div class="muted">Origins: ${escapeHtml(k.allowed_origins)}</div>` : ""}
-            <div class="muted">Останнє використання: ${k.last_used_at ? formatTimeAgo(k.last_used_at) : "ніколи"}</div>
+            <div class="muted">Використано: ${k.last_used_at ? formatTimeAgo(k.last_used_at) : "ніколи"}</div>
+            ${revealed ? `<div class="revealed-key-box">${escapeHtml(revealed)}</div>` : ""}
           </div>
-          <div>
+          <div class="key-actions">
+            ${
+              k.can_reveal
+                ? `<button class="btn btn-secondary btn-sm" data-reveal-key="${k.id}">${revealed ? "Сховати" : "👁 Показати"}</button>
+                   <button class="btn btn-secondary btn-sm" data-copy-key="${k.id}">📋 Копіювати</button>
+                   <button class="btn btn-ghost btn-sm" data-lock-key="${k.id}" title="Знищити прев'ю назавжди (ключ залишиться активним)">🔒</button>`
+                : ""
+            }
             ${
               k.is_active
                 ? `<button class="btn btn-danger btn-sm" data-revoke-key="${k.id}">Відкликати</button>`
                 : `<button class="btn btn-ghost btn-sm" data-delete-key="${k.id}">Видалити</button>`
             }
           </div>
-        </div>`
-      )
+        </div>`;
+      })
       .join("");
+
+    container.querySelectorAll("[data-reveal-key]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const keyId = Number(btn.dataset.revealKey);
+        if (state.revealedKeys.has(keyId)) {
+          state.revealedKeys.delete(keyId);
+          loadProjectKeys(projectId);
+          return;
+        }
+        try {
+          const data = await api(`/api/v1/projects/${projectId}/keys/${keyId}/reveal`);
+          state.revealedKeys.set(keyId, data.raw_key);
+          renderQuickstart(data.raw_key);
+          loadProjectKeys(projectId);
+        } catch (err) {
+          showToast(err.message);
+          loadProjectKeys(projectId);
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-copy-key]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const keyId = Number(btn.dataset.copyKey);
+        try {
+          let raw = state.revealedKeys.get(keyId);
+          if (!raw) {
+            const data = await api(`/api/v1/projects/${projectId}/keys/${keyId}/reveal`);
+            raw = data.raw_key;
+          }
+          await copyText(raw, "API-ключ скопійовано");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-lock-key]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("Сховати прев'ю ключа назавжди? Сам ключ продовжить працювати.")) return;
+        const keyId = Number(btn.dataset.lockKey);
+        await api(`/api/v1/projects/${projectId}/keys/${keyId}/lock`, { method: "POST" });
+        state.revealedKeys.delete(keyId);
+        showToast("Прев'ю ключа назавжди видалено");
+        loadProjectKeys(projectId);
+      });
+    });
 
     container.querySelectorAll("[data-revoke-key]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         await api(`/api/v1/projects/${projectId}/keys/${btn.dataset.revokeKey}/revoke`, {
           method: "POST",
         });
+        state.revealedKeys.delete(Number(btn.dataset.revokeKey));
         showToast("Ключ відкликано");
         loadProjectKeys(projectId);
       });
     });
+
     container.querySelectorAll("[data-delete-key]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         await api(`/api/v1/projects/${projectId}/keys/${btn.dataset.deleteKey}`, {
@@ -240,7 +409,17 @@
     });
   }
 
-  /* Issues List */
+  /* Issues List & Bulk Actions */
+  function updateBulkBar() {
+    const count = state.selectedIssueIds.size;
+    $("bulkBar").classList.toggle("hidden", count === 0);
+    $("bulkSelectedLabel").textContent = `Вибрано: ${count}`;
+    const allCb = $("bulkSelectAll");
+    if (allCb) {
+      allCb.checked = state.issuesItems.length > 0 && count === state.issuesItems.length;
+    }
+  }
+
   async function loadIssues() {
     const params = new URLSearchParams();
     params.set("status", state.issuesStatus);
@@ -256,6 +435,9 @@
     if (q) params.set("q", q);
 
     const data = await api(`/api/v1/issues?${params.toString()}`);
+    state.issuesItems = data.items;
+    state.selectedIssueIds.clear();
+    updateBulkBar();
     renderIssuesList(data);
   }
 
@@ -271,6 +453,9 @@
       .map(
         (it) => `
         <div class="issue-row level-${escapeHtml(it.level)} status-${escapeHtml(it.status)}" data-issue-id="${it.id}">
+          <div class="issue-check-wrap">
+            <input type="checkbox" class="issue-cb" data-cb-id="${it.id}" aria-label="Вибрати Issue #${it.id}" />
+          </div>
           <div class="issue-main">
             <div class="issue-title">${escapeHtml(it.title)}</div>
             <div class="issue-meta">
@@ -291,6 +476,16 @@
       )
       .join("");
 
+    list.querySelectorAll(".issue-cb").forEach((cb) => {
+      cb.addEventListener("click", (e) => e.stopPropagation());
+      cb.addEventListener("change", () => {
+        const id = Number(cb.dataset.cbId);
+        if (cb.checked) state.selectedIssueIds.add(id);
+        else state.selectedIssueIds.delete(id);
+        updateBulkBar();
+      });
+    });
+
     list.querySelectorAll("[data-issue-id]").forEach((row) => {
       row.addEventListener("click", () => openIssueDetail(Number(row.dataset.issueId)));
     });
@@ -298,7 +493,7 @@
     const totalPages = Math.max(1, Math.ceil(data.total / data.page_size));
     $("issuesPagination").innerHTML = `
       <span>Усього: ${data.total}</span>
-      <div>
+      <div style="display:flex;align-items:center;gap:8px;">
         <button class="btn btn-ghost btn-sm" id="pgPrev" ${data.page <= 1 ? "disabled" : ""}>← Попередня</button>
         <span>${data.page} / ${totalPages}</span>
         <button class="btn btn-ghost btn-sm" id="pgNext" ${data.page >= totalPages ? "disabled" : ""}>Наступна →</button>
@@ -318,21 +513,73 @@
     });
   }
 
-  /* Issue Detail */
+  /* Issue Detail & Notes & Copy as cURL */
   async function openIssueDetail(issueId) {
-    const [detail, eventsResp] = await Promise.all([
+    const [detail, eventsResp, notes] = await Promise.all([
       api(`/api/v1/issues/${issueId}`),
       api(`/api/v1/issues/${issueId}/events?limit=50`),
+      api(`/api/v1/issues/${issueId}/notes`),
     ]);
     state.currentIssueDetail = detail;
     state.currentEventsList = eventsResp.items;
     state.currentEventIdx = 0;
     state.currentEventDetail = detail.latest_event;
+    state.currentNotes = notes;
     state.showLibFrames = false;
 
     $("tabIssues").classList.add("hidden");
+    $("tabProjects").classList.add("hidden");
+    $("tabProfile").classList.add("hidden");
     $("issueDetailView").classList.remove("hidden");
     renderIssueDetail();
+    renderIssueNotes();
+  }
+
+  function renderIssueNotes() {
+    const list = $("issueNotesList");
+    if (!state.currentNotes.length) {
+      list.innerHTML = '<p class="muted">Нотаток ще немає.</p>';
+      return;
+    }
+    const isAdmin = state.user?.role === "admin";
+    list.innerHTML = state.currentNotes
+      .map((n) => {
+        const canDel = isAdmin || n.author_id === state.user?.id;
+        return `
+        <div class="note-item">
+          <div class="note-header">
+            <span><strong>${escapeHtml(n.author_username)}</strong> · <span class="muted">${formatDateTime(n.created_at)}</span></span>
+            ${canDel ? `<button class="btn btn-ghost btn-sm" data-del-note="${n.id}">✕</button>` : ""}
+          </div>
+          <div class="note-body">${escapeHtml(n.body)}</div>
+        </div>`;
+      })
+      .join("");
+
+    list.querySelectorAll("[data-del-note]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const issueId = state.currentIssueDetail.issue.id;
+        await api(`/api/v1/issues/${issueId}/notes/${btn.dataset.delNote}`, { method: "DELETE" });
+        state.currentNotes = await api(`/api/v1/issues/${issueId}/notes`);
+        renderIssueNotes();
+        showToast("Нотатку видалено");
+      });
+    });
+  }
+
+  function buildCurlCommand(reqObj) {
+    if (!reqObj || typeof reqObj !== "object") return "";
+    const method = String(reqObj.method || "GET").toUpperCase();
+    const url = reqObj.url || (reqObj.path ? `https://example.local${reqObj.path}${reqObj.query_string ? "?" + reqObj.query_string : ""}` : "");
+    if (!url) return "";
+    const parts = [`curl -X ${method} '${url.replace(/'/g, "'\\''")}'`];
+    if (reqObj.headers && typeof reqObj.headers === "object") {
+      for (const [k, v] of Object.entries(reqObj.headers)) {
+        if (String(v) === "[REDACTED]") continue;
+        parts.push(`  -H '${String(k)}: ${String(v).replace(/'/g, "'\\''")}'`);
+      }
+    }
+    return parts.join(" \\\n");
   }
 
   function renderSparklineSvg(buckets) {
@@ -400,7 +647,7 @@
           <span class="mono">Event ${state.currentEventIdx + 1} / ${evCount}</span>
           <span class="muted"> · ${formatDateTime(ev.timestamp)} · ${escapeHtml(ev.environment)}${ev.release ? ` · ${escapeHtml(ev.release)}` : ""}</span>
         </div>
-        <div>
+        <div style="display:flex;gap:6px;">
           <button id="evPrevBtn" class="btn btn-ghost btn-sm" ${state.currentEventIdx >= evCount - 1 ? "disabled" : ""}>← Старіша</button>
           <button id="evNextBtn" class="btn btn-ghost btn-sm" ${state.currentEventIdx <= 0 ? "disabled" : ""}>Новіша →</button>
         </div>
@@ -421,7 +668,14 @@
       );
     }
     if (ev?.request) {
-      contextBlocks.push(`<h3>HTTP Request</h3><pre class="json-block">${escapeHtml(JSON.stringify(ev.request, null, 2))}</pre>`);
+      const curlCmd = buildCurlCommand(ev.request);
+      contextBlocks.push(
+        `<div class="card-header" style="margin-bottom:8px;">
+           <h3 style="margin:0;">HTTP Request</h3>
+           ${curlCmd ? '<button id="copyCurlBtn" class="btn btn-ghost btn-sm">📋 Copy as cURL</button>' : ""}
+         </div>
+         <pre class="json-block">${escapeHtml(JSON.stringify(ev.request, null, 2))}</pre>`
+      );
     }
     if (ev?.user) {
       contextBlocks.push(`<h3>Користувач</h3><pre class="json-block">${escapeHtml(JSON.stringify(ev.user, null, 2))}</pre>`);
@@ -482,6 +736,10 @@
     });
     $("evPrevBtn")?.addEventListener("click", () => switchEventOffset(1));
     $("evNextBtn")?.addEventListener("click", () => switchEventOffset(-1));
+    $("copyCurlBtn")?.addEventListener("click", () => {
+      const cmd = buildCurlCommand(state.currentEventDetail?.request);
+      if (cmd) copyText(cmd, "cURL команду скопійовано");
+    });
   }
 
   async function switchEventOffset(delta) {
@@ -587,6 +845,7 @@
     ["filterProject", "filterLevel", "filterSort"].forEach((id) => {
       $(id).addEventListener("change", () => {
         state.issuesPage = 1;
+        if (id === "filterProject") loadStats();
         loadIssues();
       });
     });
@@ -600,11 +859,47 @@
       }, 280);
     });
 
-    $("refreshIssuesBtn").addEventListener("click", () => loadIssues());
+    $("refreshIssuesBtn").addEventListener("click", () => {
+      loadStats();
+      loadIssues();
+    });
+
+    /* Bulk select all & actions */
+    $("bulkSelectAll").addEventListener("change", (e) => {
+      const checked = e.target.checked;
+      state.selectedIssueIds.clear();
+      document.querySelectorAll(".issue-cb").forEach((cb) => {
+        cb.checked = checked;
+        if (checked) state.selectedIssueIds.add(Number(cb.dataset.cbId));
+      });
+      updateBulkBar();
+    });
+
+    document.querySelectorAll("[data-bulk]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const ids = Array.from(state.selectedIssueIds);
+        if (!ids.length) return;
+        const action = btn.dataset.bulk;
+        if (action === "delete" && !confirm(`Видалити вибрані Issues (${ids.length} шт.) назавжди?`)) return;
+        try {
+          const res = await api("/api/v1/issues/bulk", {
+            method: "POST",
+            body: JSON.stringify({ issue_ids: ids, action }),
+          });
+          showToast(`Оновлено Issues: ${res.affected}`);
+          await loadProjects();
+          await loadStats();
+          await loadIssues();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
 
     $("backToIssuesBtn").addEventListener("click", () => {
       $("issueDetailView").classList.add("hidden");
       $("tabIssues").classList.remove("hidden");
+      loadStats();
       loadIssues();
     });
 
@@ -632,19 +927,34 @@
       $("issueDetailView").classList.add("hidden");
       $("tabIssues").classList.remove("hidden");
       await loadProjects();
+      await loadStats();
       await loadIssues();
     });
 
-    $("copyAiReportBtn").addEventListener("click", async () => {
-      const md = buildAiMarkdownReport();
+    $("copyAiReportBtn").addEventListener("click", () => {
+      copyText(buildAiMarkdownReport(), "Markdown-звіт скопійовано в буфер");
+    });
+
+    $("addNoteForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const body = $("noteBodyInput").value.trim();
+      if (!body || !state.currentIssueDetail) return;
+      const issueId = state.currentIssueDetail.issue.id;
       try {
-        await navigator.clipboard.writeText(md);
-        showToast("Markdown-звіт скопійовано в буфер");
-      } catch {
-        showToast("Не вдалося скопіювати");
+        await api(`/api/v1/issues/${issueId}/notes`, {
+          method: "POST",
+          body: JSON.stringify({ body }),
+        });
+        $("noteBodyInput").value = "";
+        state.currentNotes = await api(`/api/v1/issues/${issueId}/notes`);
+        renderIssueNotes();
+        showToast("Нотатку додано");
+      } catch (err) {
+        showToast(err.message);
       }
     });
 
+    /* Projects & Keys & Quickstart */
     $("createProjectForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
@@ -683,22 +993,48 @@
         });
         $("keyLabel").value = "";
         $("keyOrigins").value = "";
+        state.revealedKeys.set(created.id, created.raw_key);
         await loadProjectKeys(state.selectedProjectId);
+        renderQuickstart(created.raw_key);
 
         const banner = $("newKeyBanner");
         banner.innerHTML = `
-          <strong>Збережіть цей ключ зараз — повторно він не відображатиметься:</strong>
+          <strong>Ключ створено (доступний для перегляду й копіювання протягом 48 год):</strong>
           <code class="secret-code">${escapeHtml(created.raw_key)}</code>
-          <button id="copyRawKeyBtn" class="btn btn-primary btn-sm">Скопіювати ключ</button>
+          <button id="copyRawKeyBtn" class="btn btn-primary btn-sm">📋 Скопіювати ключ</button>
         `;
         banner.classList.remove("hidden");
-        $("copyRawKeyBtn").addEventListener("click", async () => {
-          await navigator.clipboard.writeText(created.raw_key);
-          showToast("API-ключ скопійовано");
-        });
+        $("copyRawKeyBtn").addEventListener("click", () => copyText(created.raw_key, "API-ключ скопійовано"));
       } catch (err) {
         showToast(err.message);
       }
+    });
+
+    $("sendTestEventBtn").addEventListener("click", async () => {
+      if (!state.selectedProjectId) return;
+      try {
+        const res = await api(`/api/v1/projects/${state.selectedProjectId}/test-event`, {
+          method: "POST",
+        });
+        await loadProjects(true);
+        showToast(`Тестову подію створено (Issue #${res.issue_id})`);
+        await openIssueDetail(res.issue_id);
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    $("quickstartTabs").querySelectorAll(".pill").forEach((pill) => {
+      pill.addEventListener("click", () => {
+        $("quickstartTabs").querySelectorAll(".pill").forEach((p) => p.classList.remove("active"));
+        pill.classList.add("active");
+        state.quickstartLang = pill.dataset.lang;
+        renderQuickstart();
+      });
+    });
+
+    $("copySnippetBtn").addEventListener("click", () => {
+      copyText($("quickstartCode").textContent || "", "Код інтеграції скопійовано");
     });
 
     $("changePasswordForm").addEventListener("submit", async (e) => {

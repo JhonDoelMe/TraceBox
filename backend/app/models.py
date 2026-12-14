@@ -60,6 +60,8 @@ class ApiKey(Base):
     label: Mapped[str] = mapped_column(String(80), nullable=False, default="default")
     key_prefix: Mapped[str] = mapped_column(String(16), nullable=False)
     key_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False, index=True)
+    encrypted_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    reveal_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     key_type: Mapped[str] = mapped_column(String(16), nullable=False, default="server")  # server | browser
     allowed_origins: Mapped[str | None] = mapped_column(Text, nullable=True)  # comma-separated origins
     rate_limit_rpm: Mapped[int] = mapped_column(Integer, nullable=False, default=120)
@@ -97,6 +99,9 @@ class Issue(Base):
     events: Mapped[list[Event]] = relationship(
         back_populates="issue", cascade="all, delete-orphan"
     )
+    notes: Mapped[list[IssueNote]] = relationship(
+        back_populates="issue", cascade="all, delete-orphan"
+    )
 
 
 class Event(Base):
@@ -132,3 +137,20 @@ class Event(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     issue: Mapped[Issue] = relationship(back_populates="events")
+
+
+class IssueNote(Base):
+    __tablename__ = "issue_notes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    issue_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("issues.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    author_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    author_username: Mapped[str] = mapped_column(String(64), nullable=False)
+    body: Mapped[str] = mapped_column(Text, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    issue: Mapped[Issue] = relationship(back_populates="notes")

@@ -5,19 +5,24 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import desc, func, or_, select
+from sqlalchemy import delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.deps import get_current_user, require_admin
-from app.models import Event, Issue, Project, User
+from app.models import Event, Issue, IssueNote, Project, User
 from app.schemas import (
     EventDetail,
     EventListItem,
     EventListResponse,
+    IssueBulkActionRequest,
+    IssueBulkActionResponse,
     IssueDetailResponse,
     IssueListItem,
     IssueListResponse,
+    IssueNoteCreateRequest,
+    IssueNoteResponse,
+    IssuesStatsResponse,
     IssueStatusUpdateRequest,
     SparklineBucket,
 )
@@ -82,6 +87,82 @@ def _build_24h_sparkline(timestamps: list[datetime]) -> list[SparklineBucket]:
         SparklineBucket(hour=hr.strftime("%H:00"), count=buckets[hr])
         for hr in ordered_hours
     ]
+
+
+@router.get("/stats", response_model=IssuesStatsResponse)
+async def get_issues_stats(
+    project_id: int | None = Query(default=None),
+    _user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> IssuesStatsResponse:
+    issue_filters = [Issue.project_id == project_id] if project_id is not None else []
+    event_filters = [Event.project_id == project_id] if project_id is not None else []
+
+    unresolved_count = (
+        await db.execute(
+            select(func.count(Issue.id)).where(Issue.status == "unresolved", *issue_filters)
+        )
+    ).scalar_one()
+    regressions_count = (
+        await db.execute(
+            select(func.count(Issue.id)).where(
+                Issue.status == "unresolved",
+                Issue.is_regression.is_(True),
+                *issue_filters,
+            )
+        )
+    ).scalar_one()
+    total_issues_count = (
+        await db.execute(select(func.count(Issue.id)).where(*issue_filters))
+    ).scalar_one()
+
+    cutoff_24h = datetime.now(timezone.utc) - timedelta(hours=24)
+    events_24h = (
+        await db.execute(
+            select(func.count(Event.id)).where(Event.timestamp >= cutoff_24h, *event_filters)
+        )
+    ).scalar_one()
+
+    active_projects_count = (await db.execute(select(func.count(Project.id)))).scalar_one()
+
+    return IssuesStatsResponse(
+        unresolved_count=unresolved_count,
+        events_24h=events_24h,
+        regressions_count=regressions_count,
+        active_projects_count=active_projects_count,
+        total_issues_count=total_issues_count,
+    )
+
+
+@router.post("/bulk", response_model=IssueBulkActionResponse)
+async def bulk_update_issues(
+    body: IssueBulkActionRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> IssueBulkActionResponse:
+    ids = list(dict.fromkeys(body.issue_ids))
+    if body.action == "delete":
+        if user.role != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Only admin can delete issues",
+            )
+        res = await db.execute(delete(Issue).where(Issue.id.in_(ids)))
+        await db.commit()
+        return IssueBulkActionResponse(affected=res.rowcount or 0, action=body.action)
+
+    status_map = {
+        "resolve": ("resolved", False),
+        "ignore": ("ignored", False),
+        "reopen": ("unresolved", None),
+    }
+    new_status, new_reg = status_map[body.action]
+    values: dict[str, Any] = {"status": new_status}
+    if new_reg is not None:
+        values["is_regression"] = new_reg
+    res = await db.execute(update(Issue).where(Issue.id.in_(ids)).values(**values))
+    await db.commit()
+    return IssueBulkActionResponse(affected=res.rowcount or 0, action=body.action)
 
 
 @router.get("", response_model=IssueListResponse)
@@ -235,6 +316,74 @@ async def get_issue_event(
     if ev is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
     return _event_to_detail(ev)
+
+
+@router.get("/{issue_id}/notes", response_model=list[IssueNoteResponse])
+async def list_issue_notes(
+    issue_id: int,
+    _user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[IssueNoteResponse]:
+    exists = (await db.execute(select(Issue.id).where(Issue.id == issue_id))).scalar_one_or_none()
+    if exists is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    notes = (
+        await db.execute(
+            select(IssueNote)
+            .where(IssueNote.issue_id == issue_id)
+            .order_by(IssueNote.created_at.asc(), IssueNote.id.asc())
+        )
+    ).scalars().all()
+    return [IssueNoteResponse.model_validate(n) for n in notes]
+
+
+@router.post(
+    "/{issue_id}/notes",
+    response_model=IssueNoteResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_issue_note(
+    issue_id: int,
+    body: IssueNoteCreateRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> IssueNoteResponse:
+    exists = (await db.execute(select(Issue.id).where(Issue.id == issue_id))).scalar_one_or_none()
+    if exists is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    text = body.body.strip()
+    if not text:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Note cannot be empty")
+    note = IssueNote(
+        issue_id=issue_id,
+        author_id=user.id,
+        author_username=user.username,
+        body=text,
+    )
+    db.add(note)
+    await db.commit()
+    await db.refresh(note)
+    return IssueNoteResponse.model_validate(note)
+
+
+@router.delete("/{issue_id}/notes/{note_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_issue_note(
+    issue_id: int,
+    note_id: int,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    note = (
+        await db.execute(
+            select(IssueNote).where(IssueNote.id == note_id, IssueNote.issue_id == issue_id)
+        )
+    ).scalar_one_or_none()
+    if note is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Note not found")
+    if user.role != "admin" and note.author_id != user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Cannot delete another user's note")
+    await db.delete(note)
+    await db.commit()
 
 
 @router.patch("/{issue_id}", response_model=IssueListItem)

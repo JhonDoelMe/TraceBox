@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.database import get_db
 from app.deps import get_current_user, require_admin
 from app.models import ApiKey, Issue, Project, User
@@ -11,13 +14,58 @@ from app.schemas import (
     ApiKeyCreatedResponse,
     ApiKeyCreateRequest,
     ApiKeyResponse,
+    ApiKeyRevealResponse,
+    Breadcrumb,
+    IngestEventRequest,
+    IngestEventResponse,
     ProjectCreateRequest,
     ProjectResponse,
     ProjectUpdateRequest,
+    StackFrame,
 )
-from app.services.security import generate_api_key
+from app.services.ingest import ingest_event
+from app.services.security import (
+    API_KEY_REVEAL_HOURS,
+    decrypt_secret,
+    encrypt_secret,
+    generate_api_key,
+)
 
 router = APIRouter(prefix="/api/v1/projects", tags=["projects"])
+
+
+def _to_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _serialize_key(api_key: ApiKey, now: datetime | None = None) -> ApiKeyResponse:
+    now_utc = now or datetime.now(timezone.utc)
+    reveal_until = _to_utc(api_key.reveal_until)
+    remaining = 0
+    can_reveal = False
+    if api_key.is_active and api_key.encrypted_key and reveal_until and reveal_until > now_utc:
+        remaining = int((reveal_until - now_utc).total_seconds())
+        can_reveal = remaining > 0
+
+    return ApiKeyResponse(
+        id=api_key.id,
+        project_id=api_key.project_id,
+        label=api_key.label,
+        key_prefix=api_key.key_prefix,
+        key_type=api_key.key_type,
+        allowed_origins=api_key.allowed_origins,
+        rate_limit_rpm=api_key.rate_limit_rpm,
+        is_active=api_key.is_active,
+        last_used_at=api_key.last_used_at,
+        created_at=api_key.created_at,
+        can_reveal=can_reveal,
+        reveal_until=reveal_until if can_reveal else None,
+        reveal_remaining_seconds=remaining,
+    )
 
 
 @router.get("", response_model=list[ProjectResponse])
@@ -115,7 +163,18 @@ async def list_project_keys(
             select(ApiKey).where(ApiKey.project_id == project_id).order_by(ApiKey.id.desc())
         )
     ).scalars().all()
-    return [ApiKeyResponse.model_validate(k) for k in keys]
+    now = datetime.now(timezone.utc)
+    # Lazily scrub expired reveal secrets
+    dirty = False
+    for k in keys:
+        ru = _to_utc(k.reveal_until)
+        if k.encrypted_key and (not ru or ru <= now or not k.is_active):
+            k.encrypted_key = None
+            k.reveal_until = None
+            dirty = True
+    if dirty:
+        await db.commit()
+    return [_serialize_key(k, now) for k in keys]
 
 
 @router.post(
@@ -132,12 +191,19 @@ async def create_project_key(
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+
+    settings = get_settings()
     raw_key, key_prefix, key_hash = generate_api_key()
+    now = datetime.now(timezone.utc)
+    reveal_until = now + timedelta(hours=API_KEY_REVEAL_HOURS)
+
     api_key = ApiKey(
         project_id=project.id,
         label=body.label.strip(),
         key_prefix=key_prefix,
         key_hash=key_hash,
+        encrypted_key=encrypt_secret(raw_key, settings.secret_key),
+        reveal_until=reveal_until,
         key_type=body.key_type,
         allowed_origins=body.allowed_origins.strip() if body.allowed_origins else None,
         rate_limit_rpm=body.rate_limit_rpm,
@@ -146,11 +212,73 @@ async def create_project_key(
     db.add(api_key)
     await db.commit()
     await db.refresh(api_key)
-    resp = ApiKeyCreatedResponse(
-        **ApiKeyResponse.model_validate(api_key).model_dump(),
+    base = _serialize_key(api_key, now)
+    return ApiKeyCreatedResponse(**base.model_dump(), raw_key=raw_key)
+
+
+@router.get("/{project_id}/keys/{key_id}/reveal", response_model=ApiKeyRevealResponse)
+async def reveal_project_key(
+    project_id: int,
+    key_id: int,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ApiKeyRevealResponse:
+    api_key = (
+        await db.execute(
+            select(ApiKey).where(ApiKey.id == key_id, ApiKey.project_id == project_id)
+        )
+    ).scalar_one_or_none()
+    if api_key is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
+
+    now = datetime.now(timezone.utc)
+    reveal_until = _to_utc(api_key.reveal_until)
+    if not api_key.is_active or not api_key.encrypted_key or not reveal_until or reveal_until <= now:
+        if api_key.encrypted_key is not None:
+            api_key.encrypted_key = None
+            api_key.reveal_until = None
+            await db.commit()
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="48-hour key reveal window has expired or key was locked",
+        )
+
+    settings = get_settings()
+    raw_key = decrypt_secret(api_key.encrypted_key, settings.secret_key)
+    if raw_key is None:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Stored key preview could not be decrypted (SECRET_KEY changed)",
+        )
+    remaining = max(1, int((reveal_until - now).total_seconds()))
+    return ApiKeyRevealResponse(
+        id=api_key.id,
         raw_key=raw_key,
+        reveal_until=reveal_until,
+        reveal_remaining_seconds=remaining,
     )
-    return resp
+
+
+@router.post("/{project_id}/keys/{key_id}/lock", response_model=ApiKeyResponse)
+async def lock_project_key_reveal(
+    project_id: int,
+    key_id: int,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ApiKeyResponse:
+    """Immediately erase the encrypted key preview (key itself remains active for ingest)."""
+    api_key = (
+        await db.execute(
+            select(ApiKey).where(ApiKey.id == key_id, ApiKey.project_id == project_id)
+        )
+    ).scalar_one_or_none()
+    if api_key is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
+    api_key.encrypted_key = None
+    api_key.reveal_until = None
+    await db.commit()
+    await db.refresh(api_key)
+    return _serialize_key(api_key)
 
 
 @router.post("/{project_id}/keys/{key_id}/revoke", response_model=ApiKeyResponse)
@@ -168,9 +296,11 @@ async def revoke_project_key(
     if api_key is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
     api_key.is_active = False
+    api_key.encrypted_key = None
+    api_key.reveal_until = None
     await db.commit()
     await db.refresh(api_key)
-    return ApiKeyResponse.model_validate(api_key)
+    return _serialize_key(api_key)
 
 
 @router.delete("/{project_id}/keys/{key_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -189,3 +319,74 @@ async def delete_project_key(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
     await db.delete(api_key)
     await db.commit()
+
+
+@router.post(
+    "/{project_id}/test-event",
+    response_model=IngestEventResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def send_project_test_event(
+    project_id: int,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> IngestEventResponse:
+    """Create a synthetic test exception event for verifying TraceBox workflow."""
+    project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
+    if project is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
+
+    active_key = (
+        await db.execute(
+            select(ApiKey)
+            .where(ApiKey.project_id == project.id, ApiKey.is_active.is_(True))
+            .order_by(ApiKey.id.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+    if active_key is None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Create at least one active API key for this project first",
+        )
+
+    now = datetime.now(timezone.utc)
+    sample_payload = IngestEventRequest(
+        level="error",
+        environment="test",
+        release="0.2.0",
+        platform=project.platform or "python",
+        exception_type="TraceBoxTestError",
+        message=f"Тестова подія для проєкту {project.name} (ініційована {admin.username})",
+        stacktrace=[
+            StackFrame(
+                filename="site-packages/uvicorn/protocols/http.py",
+                function="run_asgi",
+                lineno=184,
+                in_app=False,
+            ),
+            StackFrame(
+                filename="app/services/diagnostics.py",
+                function="trigger_test_event",
+                lineno=42,
+                context_line='raise TraceBoxTestError("Synthetic verification event")',
+                in_app=True,
+            ),
+        ],
+        request={
+            "method": "POST",
+            "url": f"https://example.local/api/v1/projects/{project.slug}/ping",
+            "headers": {"Accept": "application/json", "Authorization": "Bearer secret-sample"},
+        },
+        user={"username": admin.username, "role": admin.role},
+        tags={"synthetic": "true", "project": project.slug},
+        breadcrumbs=[
+            Breadcrumb(
+                timestamp=now,
+                category="ui.click",
+                message="Admin clicked 'Send Test Error'",
+                level="info",
+            )
+        ],
+    )
+    return await ingest_event(db=db, api_key=active_key, payload=sample_payload)

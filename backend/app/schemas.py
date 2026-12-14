@@ -155,10 +155,20 @@ class ApiKeyResponse(BaseModel):
     is_active: bool
     last_used_at: datetime | None
     created_at: datetime
+    can_reveal: bool = False
+    reveal_until: datetime | None = None
+    reveal_remaining_seconds: int = 0
 
 
 class ApiKeyCreatedResponse(ApiKeyResponse):
     raw_key: str
+
+
+class ApiKeyRevealResponse(BaseModel):
+    id: int
+    raw_key: str
+    reveal_until: datetime
+    reveal_remaining_seconds: int
 
 
 # --- Issues & Events ---
@@ -238,3 +248,36 @@ class EventListItem(BaseModel):
 class EventListResponse(BaseModel):
     items: list[EventListItem]
     total: int
+
+
+class IssuesStatsResponse(BaseModel):
+    unresolved_count: int
+    events_24h: int
+    regressions_count: int
+    active_projects_count: int
+    total_issues_count: int
+
+
+class IssueBulkActionRequest(BaseModel):
+    issue_ids: list[int] = Field(..., min_length=1, max_length=200)
+    action: Literal["resolve", "ignore", "reopen", "delete"]
+
+
+class IssueBulkActionResponse(BaseModel):
+    affected: int
+    action: str
+
+
+class IssueNoteCreateRequest(BaseModel):
+    body: str = Field(..., min_length=1, max_length=4000)
+
+
+class IssueNoteResponse(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    issue_id: int
+    author_id: int | None
+    author_username: str
+    body: str
+    created_at: datetime

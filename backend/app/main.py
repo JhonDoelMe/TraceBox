@@ -12,7 +12,7 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
 from app.database import dispose_engine, get_session_factory, init_db_engine
-from app.routers import auth, health, ingest, issues, projects
+from app.routers import auth, health, ingest, issues, legal, projects
 from app.services.bootstrap import ensure_initial_admin
 from app.services.retention import purge_expired_events
 
@@ -76,6 +76,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(projects.router)
     app.include_router(issues.router)
+    app.include_router(legal.router)
 
     if FRONTEND_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
@@ -87,6 +88,22 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         @app.get("/favicon.svg", include_in_schema=False)
         async def serve_favicon() -> FileResponse:
             return FileResponse(FRONTEND_DIR / "icons" / "favicon.svg", media_type="image/svg+xml")
+
+        @app.get("/apple-touch-icon.png", include_in_schema=False)
+        async def serve_apple_icon() -> FileResponse:
+            return FileResponse(FRONTEND_DIR / "icons" / "apple-touch-icon.png", media_type="image/png")
+
+        @app.get("/manifest.json", include_in_schema=False)
+        async def serve_manifest() -> FileResponse:
+            return FileResponse(FRONTEND_DIR / "manifest.json", media_type="application/manifest+json")
+
+        @app.get("/sw.js", include_in_schema=False)
+        async def serve_sw() -> FileResponse:
+            return FileResponse(
+                FRONTEND_DIR / "sw.js",
+                media_type="application/javascript",
+                headers={"Cache-Control": "no-store, no-cache, must-revalidate, max-age=0"},
+            )
 
     return app
 

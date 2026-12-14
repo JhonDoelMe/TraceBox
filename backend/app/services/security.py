@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import secrets
 from datetime import datetime, timedelta, timezone
@@ -7,10 +8,12 @@ from typing import Any
 
 import bcrypt
 import jwt
+from cryptography.fernet import Fernet, InvalidToken
 
 API_KEY_PREFIX = "tbx_"
 JWT_ALGORITHM = "HS256"
 SESSION_COOKIE_NAME = "tracebox_session"
+API_KEY_REVEAL_HOURS = 48
 
 
 def hash_password(password: str) -> str:
@@ -27,6 +30,22 @@ def verify_password(password: str, password_hash: str) -> bool:
 
 def password_signature(password_hash: str) -> str:
     return hashlib.sha256(password_hash.encode("utf-8")).hexdigest()[:16]
+
+
+def _derive_fernet(secret_key: str) -> Fernet:
+    digest = hashlib.sha256(f"tracebox-fernet:{secret_key}".encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def encrypt_secret(plaintext: str, secret_key: str) -> str:
+    return _derive_fernet(secret_key).encrypt(plaintext.encode("utf-8")).decode("ascii")
+
+
+def decrypt_secret(ciphertext: str, secret_key: str) -> str | None:
+    try:
+        return _derive_fernet(secret_key).decrypt(ciphertext.encode("ascii")).decode("utf-8")
+    except (InvalidToken, ValueError):
+        return None
 
 
 def create_access_token(
