@@ -43,9 +43,13 @@ def test_production_safety_blocks_default_secrets() -> None:
     with pytest.raises(RuntimeError, match="SECRET_KEY"):
         prod_bad.validate_production_safety()
 
-    prod_bad_pass = Settings(app_env="production", secret_key="x" * 40)
+    prod_short_pass = Settings(app_env="production", secret_key="x" * 40, admin_password="short")
     with pytest.raises(RuntimeError, match="ADMIN_PASSWORD"):
-        prod_bad_pass.validate_production_safety()
+        prod_short_pass.validate_production_safety()
+
+    # Zero-.env mode (default placeholder admin_password -> Web Setup Wizard active) is valid with strong SECRET_KEY
+    prod_wizard_ok = Settings(app_env="production", secret_key="s" * 40)
+    prod_wizard_ok.validate_production_safety()
 
     prod_ok = Settings(
         app_env="production",

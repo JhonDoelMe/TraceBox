@@ -1,7 +1,6 @@
 from __future__ import annotations
 
-import time
-from collections import defaultdict, deque
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import select
@@ -9,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
-from app.deps import get_current_user, require_admin
+from app.deps import extract_jwt_from_request, get_current_user, require_admin
 from app.models import User
 from app.schemas import (
     ChangePasswordRequest,
@@ -17,51 +16,25 @@ from app.schemas import (
     LoginResponse,
     UserCreateRequest,
     UserResponse,
+    UserUpdateRequest,
+)
+from app.services.audit import record_audit
+from app.services.auth_security import (
+    check_login_lockout,
+    clear_login_failures,
+    record_login_failure,
+    revoke_token,
 )
 from app.services.security import (
     SESSION_COOKIE_NAME,
     create_access_token,
+    decode_access_token,
     hash_password,
+    resolve_client_ip,
     verify_password,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
-
-_LOGIN_FAIL_WINDOW = 900.0  # 15 min
-_LOGIN_MAX_FAILS = 10
-_login_failures: dict[str, deque[float]] = defaultdict(deque)
-
-
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
-
-
-def _check_login_lockout(key: str) -> None:
-    now = time.monotonic()
-    cutoff = now - _LOGIN_FAIL_WINDOW
-    bucket = _login_failures[key]
-    while bucket and bucket[0] <= cutoff:
-        bucket.popleft()
-    if len(bucket) >= _LOGIN_MAX_FAILS:
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many failed login attempts. Try again later.",
-        )
-
-
-def _record_login_failure(key: str) -> None:
-    _login_failures[key].append(time.monotonic())
-
-
-def _clear_login_failures(key: str) -> None:
-    _login_failures.pop(key, None)
-
-
-def reset_login_lockouts() -> None:
-    _login_failures.clear()
 
 
 @router.post("/auth/login", response_model=LoginResponse)
@@ -73,18 +46,19 @@ async def login(
 ) -> LoginResponse:
     settings = get_settings()
     username = body.username.strip()
-    lock_key = f"{_client_ip(request)}:{username.lower()}"
-    _check_login_lockout(lock_key)
+    client_ip = resolve_client_ip(request, settings.trusted_proxies)
+
+    await check_login_lockout(db, client_ip, username)
 
     user = (await db.execute(select(User).where(User.username == username))).scalar_one_or_none()
     if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
-        _record_login_failure(lock_key)
+        await record_login_failure(db, client_ip, username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid username or password",
         )
 
-    _clear_login_failures(lock_key)
+    await clear_login_failures(db, client_ip, username)
     expires_hours = 24 * 30 if body.remember_me else 24 * 7
     token = create_access_token(
         user_id=user.id,
@@ -103,11 +77,35 @@ async def login(
         max_age=expires_hours * 3600,
         path="/",
     )
+    await record_audit(
+        db,
+        actor=user,
+        action="USER_LOGIN",
+        entity_type="User",
+        entity_id=user.id,
+        ip_address=client_ip,
+    )
     return LoginResponse(user=UserResponse.model_validate(user), access_token=token)
 
 
 @router.post("/auth/logout", status_code=status.HTTP_204_NO_CONTENT)
-async def logout(response: Response) -> Response:
+async def logout(
+    request: Request,
+    response: Response,
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    settings = get_settings()
+    token = extract_jwt_from_request(request)
+    if token:
+        payload = decode_access_token(token, settings.secret_key)
+        if payload and payload.get("jti"):
+            exp_ts = payload.get("exp")
+            exp_dt = (
+                datetime.fromtimestamp(int(exp_ts), tz=timezone.utc)
+                if exp_ts
+                else datetime.now(timezone.utc)
+            )
+            await revoke_token(db, str(payload["jti"]), exp_dt)
     response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
@@ -121,6 +119,7 @@ async def me(user: User = Depends(get_current_user)) -> UserResponse:
 @router.post("/auth/change-password", status_code=status.HTTP_204_NO_CONTENT)
 async def change_password(
     body: ChangePasswordRequest,
+    request: Request,
     response: Response,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -134,7 +133,15 @@ async def change_password(
     user.password_hash = hash_password(body.new_password)
     await db.commit()
 
-    # Re-issue a fresh session cookie matching the new pwd_sig
+    await record_audit(
+        db,
+        actor=user,
+        action="PASSWORD_CHANGED",
+        entity_type="User",
+        entity_id=user.id,
+        ip_address=resolve_client_ip(request, settings.trusted_proxies),
+    )
+
     token = create_access_token(
         user_id=user.id,
         username=user.username,
@@ -167,7 +174,8 @@ async def list_users(
 @router.post("/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     body: UserCreateRequest,
-    _admin: User = Depends(require_admin),
+    request: Request,
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> UserResponse:
     username = body.username.strip()
@@ -186,4 +194,98 @@ async def create_user(
     db.add(new_user)
     await db.commit()
     await db.refresh(new_user)
+
+    settings = get_settings()
+    await record_audit(
+        db,
+        actor=admin,
+        action="USER_CREATED",
+        entity_type="User",
+        entity_id=new_user.id,
+        details={"username": new_user.username, "role": new_user.role},
+        ip_address=resolve_client_ip(request, settings.trusted_proxies),
+    )
     return UserResponse.model_validate(new_user)
+
+
+@router.patch("/users/{user_id}", response_model=UserResponse)
+async def update_user(
+    user_id: int,
+    body: UserUpdateRequest,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> UserResponse:
+    target = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    if target.id == admin.id:
+        if body.is_active is False:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot deactivate your own account",
+            )
+        if body.role is not None and body.role != "admin":
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot demote your own admin role",
+            )
+
+    changed: dict[str, object] = {}
+    if body.role is not None and body.role != target.role:
+        target.role = body.role
+        changed["role"] = body.role
+    if body.is_active is not None and body.is_active != target.is_active:
+        target.is_active = body.is_active
+        changed["is_active"] = body.is_active
+    if body.new_password:
+        target.password_hash = hash_password(body.new_password)
+        changed["password_reset"] = True
+
+    await db.commit()
+    await db.refresh(target)
+
+    if changed:
+        settings = get_settings()
+        await record_audit(
+            db,
+            actor=admin,
+            action="USER_UPDATED",
+            entity_type="User",
+            entity_id=target.id,
+            details={"username": target.username, **changed},
+            ip_address=resolve_client_ip(request, settings.trusted_proxies),
+        )
+    return UserResponse.model_validate(target)
+
+
+@router.delete("/users/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_user(
+    user_id: int,
+    request: Request,
+    admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    if user_id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot delete your own account",
+        )
+    target = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
+    if target is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+    username = target.username
+    await db.delete(target)
+    await db.commit()
+
+    settings = get_settings()
+    await record_audit(
+        db,
+        actor=admin,
+        action="USER_DELETED",
+        entity_type="User",
+        entity_id=user_id,
+        details={"username": username},
+        ip_address=resolve_client_ip(request, settings.trusted_proxies),
+    )

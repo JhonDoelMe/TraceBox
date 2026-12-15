@@ -216,7 +216,7 @@ async def test_pwa_and_legal_public_routes(
 
     for path, needle in [
         ("/manifest.json", "TraceBox"),
-        ("/sw.js", "tracebox-v0.3.0"),
+        ("/sw.js", "tracebox-v0.4.0"),
         ("/license", "MIT License"),
         ("/privacy", "Acme Corp"),
         ("/privacy", "ops@acme.example"),

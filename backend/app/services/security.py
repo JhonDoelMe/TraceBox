@@ -2,13 +2,16 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import ipaddress
 import secrets
+import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import bcrypt
 import jwt
 from cryptography.fernet import Fernet, InvalidToken
+from fastapi import Request
 
 API_KEY_PREFIX = "tbx_"
 JWT_ALGORITHM = "HS256"
@@ -59,6 +62,7 @@ def create_access_token(
 ) -> str:
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
+        "jti": str(uuid.uuid4()),
         "sub": str(user_id),
         "username": username,
         "role": role,
@@ -86,3 +90,45 @@ def generate_api_key() -> tuple[str, str, str]:
 
 def hash_api_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
+
+
+def _is_trusted_proxy(peer_ip: str, trusted_proxies_csv: str) -> bool:
+    if not peer_ip or peer_ip == "testclient":
+        return True
+    try:
+        ip_obj = ipaddress.ip_address(peer_ip)
+    except ValueError:
+        return False
+    for raw_entry in trusted_proxies_csv.split(","):
+        entry = raw_entry.strip()
+        if not entry:
+            continue
+        try:
+            if "/" in entry:
+                if ip_obj in ipaddress.ip_network(entry, strict=False):
+                    return True
+            else:
+                if ip_obj == ipaddress.ip_address(entry):
+                    return True
+        except ValueError:
+            continue
+    return False
+
+
+def resolve_client_ip(request: Request, trusted_proxies_csv: str) -> str:
+    """Resolve client IP without allowing untrusted peers to spoof X-Forwarded-For."""
+    peer_ip = request.client.host if request.client else "unknown"
+    if not _is_trusted_proxy(peer_ip, trusted_proxies_csv):
+        return peer_ip
+    cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
+    if cf_ip:
+        return cf_ip[:64]
+    xff = (request.headers.get("x-forwarded-for") or "").strip()
+    if xff:
+        first = xff.split(",")[0].strip()
+        if first:
+            return first[:64]
+    real_ip = (request.headers.get("x-real-ip") or "").strip()
+    if real_ip:
+        return real_ip[:64]
+    return peer_ip[:64]

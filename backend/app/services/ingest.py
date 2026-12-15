@@ -4,7 +4,7 @@ import json
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import delete, desc, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,7 @@ from app.models import ApiKey, Event, Issue
 from app.schemas import IngestEventRequest, IngestEventResponse
 from app.services.fingerprint import build_issue_title, compute_fingerprint, derive_culprit
 from app.services.sanitizer import sanitize_string, sanitize_value
+from app.services.settings import get_effective_settings
 
 
 def _to_utc(dt: datetime | None) -> datetime:
@@ -88,6 +89,26 @@ async def ingest_event(
         breadcrumbs_json=_dumps_or_none(sanitized_breadcrumbs),
     )
     db.add(event)
+    await db.flush()
+
+    # Anti-Disk-DoS cap: keep at most max_events_per_issue detailed rows per Issue
+    cap = int(get_effective_settings().get("max_events_per_issue", 500))
+    stored_count = (
+        await db.execute(select(func.count(Event.id)).where(Event.issue_id == issue.id))
+    ).scalar_one()
+    if stored_count > cap:
+        keep_ids_subq = (
+            select(Event.id)
+            .where(Event.issue_id == issue.id)
+            .order_by(desc(Event.timestamp), desc(Event.id))
+            .limit(cap)
+        )
+        await db.execute(
+            delete(Event).where(
+                Event.issue_id == issue.id,
+                Event.id.not_in(keep_ids_subq),
+            )
+        )
 
     api_key.last_used_at = now
     await db.commit()

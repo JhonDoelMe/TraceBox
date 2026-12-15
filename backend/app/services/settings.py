@@ -17,6 +17,10 @@ ALLOWED_SETTING_KEYS: frozenset[str] = frozenset(
         "repo_url",
         "default_retention_days",
         "key_reveal_hours",
+        "max_event_body_bytes",
+        "default_rate_limit_rpm",
+        "max_events_per_issue",
+        "retention_interval_hours",
     }
 )
 
@@ -89,5 +93,17 @@ def get_effective_settings(settings: Settings | None = None) -> dict[str, Any]:
         ),
         "key_reveal_hours": _effective_int(
             "key_reveal_hours", cfg.key_reveal_hours, min_val=1, max_val=168
+        ),
+        "max_event_body_bytes": _effective_int(
+            "max_event_body_bytes", cfg.max_event_body_bytes, min_val=4096, max_val=2_097_152
+        ),
+        "default_rate_limit_rpm": _effective_int(
+            "default_rate_limit_rpm", cfg.default_rate_limit_rpm, min_val=1, max_val=10000
+        ),
+        "max_events_per_issue": _effective_int(
+            "max_events_per_issue", cfg.max_events_per_issue, min_val=10, max_val=10000
+        ),
+        "retention_interval_hours": _effective_int(
+            "retention_interval_hours", cfg.retention_interval_hours, min_val=1, max_val=168
         ),
     }

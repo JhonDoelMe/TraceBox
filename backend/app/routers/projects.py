@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,15 +24,27 @@ from app.schemas import (
     ProjectUpdateRequest,
     StackFrame,
 )
+from app.services.audit import record_audit
 from app.services.ingest import ingest_event
 from app.services.security import (
     decrypt_secret,
     encrypt_secret,
     generate_api_key,
+    resolve_client_ip,
 )
 from app.services.settings import get_effective_settings
 
 router = APIRouter(prefix="/api/v1/projects", tags=["projects"])
+
+_NO_STORE_HEADERS = {
+    "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+    "Pragma": "no-cache",
+}
+
+
+def _set_no_store(response: Response) -> None:
+    for k, v in _NO_STORE_HEADERS.items():
+        response.headers[k] = v
 
 
 def _to_utc(dt: datetime | None) -> datetime | None:
@@ -186,7 +198,9 @@ async def list_project_keys(
 async def create_project_key(
     project_id: int,
     body: ApiKeyCreateRequest,
-    _admin: User = Depends(require_admin),
+    request: Request,
+    response: Response,
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyCreatedResponse:
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
@@ -214,6 +228,17 @@ async def create_project_key(
     db.add(api_key)
     await db.commit()
     await db.refresh(api_key)
+
+    await record_audit(
+        db,
+        actor=admin,
+        action="API_KEY_CREATED",
+        entity_type="ApiKey",
+        entity_id=api_key.id,
+        details={"project_id": project.id, "label": api_key.label, "key_type": api_key.key_type},
+        ip_address=resolve_client_ip(request, settings.trusted_proxies),
+    )
+    _set_no_store(response)
     base = _serialize_key(api_key, now)
     return ApiKeyCreatedResponse(**base.model_dump(), raw_key=raw_key)
 
@@ -222,7 +247,9 @@ async def create_project_key(
 async def reveal_project_key(
     project_id: int,
     key_id: int,
-    _admin: User = Depends(require_admin),
+    request: Request,
+    response: Response,
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyRevealResponse:
     api_key = (
@@ -252,6 +279,16 @@ async def reveal_project_key(
             status_code=status.HTTP_410_GONE,
             detail="Stored key preview could not be decrypted (SECRET_KEY changed)",
         )
+    await record_audit(
+        db,
+        actor=admin,
+        action="API_KEY_REVEALED",
+        entity_type="ApiKey",
+        entity_id=api_key.id,
+        details={"project_id": project_id, "label": api_key.label},
+        ip_address=resolve_client_ip(request, settings.trusted_proxies),
+    )
+    _set_no_store(response)
     remaining = max(1, int((reveal_until - now).total_seconds()))
     return ApiKeyRevealResponse(
         id=api_key.id,
@@ -296,7 +333,9 @@ async def update_project_key(
 async def rotate_project_key(
     project_id: int,
     key_id: int,
-    _admin: User = Depends(require_admin),
+    request: Request,
+    response: Response,
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyCreatedResponse:
     """Generate a new secret value in-place and open a fresh 48h reveal window."""
@@ -319,6 +358,17 @@ async def rotate_project_key(
     api_key.is_active = True
     await db.commit()
     await db.refresh(api_key)
+
+    await record_audit(
+        db,
+        actor=admin,
+        action="API_KEY_ROTATED",
+        entity_type="ApiKey",
+        entity_id=api_key.id,
+        details={"project_id": project_id, "label": api_key.label},
+        ip_address=resolve_client_ip(request, settings.trusted_proxies),
+    )
+    _set_no_store(response)
     base = _serialize_key(api_key, now)
     return ApiKeyCreatedResponse(**base.model_dump(), raw_key=raw_key)
 
@@ -349,7 +399,8 @@ async def lock_project_key_reveal(
 async def revoke_project_key(
     project_id: int,
     key_id: int,
-    _admin: User = Depends(require_admin),
+    request: Request,
+    admin: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyResponse:
     api_key = (
@@ -364,6 +415,17 @@ async def revoke_project_key(
     api_key.reveal_until = None
     await db.commit()
     await db.refresh(api_key)
+
+    settings = get_settings()
+    await record_audit(
+        db,
+        actor=admin,
+        action="API_KEY_REVOKED",
+        entity_type="ApiKey",
+        entity_id=api_key.id,
+        details={"project_id": project_id, "label": api_key.label},
+        ip_address=resolve_client_ip(request, settings.trusted_proxies),
+    )
     return _serialize_key(api_key)
 
 

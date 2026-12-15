@@ -7,6 +7,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ApiKey, Event, Project
+from app.services.auth_security import purge_expired_security_records
 
 logger = logging.getLogger("tracebox.retention")
 
@@ -31,8 +32,9 @@ async def purge_expired_key_reveals(db: AsyncSession) -> int:
 
 
 async def purge_expired_events(db: AsyncSession) -> int:
-    """Delete events older than each project's retention_days and scrub expired key previews."""
+    """Delete events older than each project's retention_days and scrub expired security data."""
     await purge_expired_key_reveals(db)
+    await purge_expired_security_records(db)
 
     now = datetime.now(timezone.utc)
     projects = (await db.execute(select(Project))).scalars().all()

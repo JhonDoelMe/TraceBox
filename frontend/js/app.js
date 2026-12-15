@@ -268,15 +268,25 @@
   }
 
   /* Auth & Shell */
+  function showSetup() {
+    state.user = null;
+    closeDrawer();
+    $("appShell").classList.add("hidden");
+    $("loginView").classList.add("hidden");
+    $("setupView").classList.remove("hidden");
+  }
+
   function showLogin() {
     state.user = null;
     closeDrawer();
     $("appShell").classList.add("hidden");
+    $("setupView").classList.add("hidden");
     $("loginView").classList.remove("hidden");
   }
 
   async function enterApp(user) {
     state.user = user;
+    $("setupView").classList.add("hidden");
     $("loginView").classList.add("hidden");
     $("appShell").classList.remove("hidden");
     const label = `${user.username} (${user.role})`;
@@ -302,6 +312,13 @@
     bindEvents();
     await loadPublicConfig();
     try {
+      const setup = await api("/api/v1/setup/status");
+      if (setup && setup.setup_required) {
+        showSetup();
+        return;
+      }
+    } catch (_) {}
+    try {
       const user = await api("/api/v1/auth/me");
       await enterApp(user);
     } catch {
@@ -318,6 +335,7 @@
     $("issueDetailView").classList.add("hidden");
     $("tabProjects").classList.toggle("hidden", tabName !== "projects");
     $("tabSettings").classList.toggle("hidden", tabName !== "settings");
+    $("tabSystem").classList.toggle("hidden", tabName !== "system");
     $("tabProfile").classList.toggle("hidden", tabName !== "profile");
 
     if (tabName === "issues") {
@@ -326,6 +344,7 @@
     }
     if (tabName === "projects") loadProjects(true);
     if (tabName === "settings" && state.user?.role === "admin") loadAdminSettings();
+    if (tabName === "system" && state.user?.role === "admin") loadSystemTab();
     if (tabName === "profile" && state.user?.role === "admin") loadUsers();
   }
 
@@ -340,6 +359,64 @@
     $("setRepoUrl").value = cfg.repo_url || "";
     $("setRetentionDays").value = String(cfg.default_retention_days || 30);
     $("setKeyRevealHours").value = String(cfg.key_reveal_hours || 48);
+    $("setMaxBodyBytes").value = String(cfg.max_event_body_bytes || 262144);
+    $("setMaxEventsPerIssue").value = String(cfg.max_events_per_issue || 500);
+    $("setDefaultRpm").value = String(cfg.default_rate_limit_rpm || 120);
+    $("setRetentionInterval").value = String(cfg.retention_interval_hours || 6);
+  }
+
+  /* System Status, Backups & Audit Log */
+  function formatBytes(bytes) {
+    if (bytes === null || bytes === undefined) return "—";
+    if (bytes < 1024) return `${bytes} B`;
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+  }
+
+  async function loadSystemTab() {
+    const [sys, audit] = await Promise.all([
+      api("/api/v1/system/status"),
+      api("/api/v1/system/audit?limit=40"),
+    ]);
+
+    const metrics = [
+      ["Версія", `v${sys.version} (${sys.app_env})`],
+      ["База даних", sys.db_dialect],
+      ["Розмір БД", formatBytes(sys.db_size_bytes)],
+      ["Redis", sys.redis_status],
+      ["Режим конфіга", `${sys.bootstrap_mode}${sys.env_file_present ? " + .env" : " (Zero-.env)"}`],
+      ["Проєкти / Issues", `${sys.projects_count} / ${sys.issues_count}`],
+      ["Події в БД", String(sys.events_count)],
+      ["Користувачі / Аудит", `${sys.users_count} / ${sys.audit_logs_count}`],
+    ];
+    $("systemStatusGrid").innerHTML = metrics
+      .map(
+        ([k, v]) =>
+          `<div class="kv-item"><div class="kv-key">${escapeHtml(k)}</div><div class="mono">${escapeHtml(v)}</div></div>`
+      )
+      .join("");
+
+    const auditEl = $("auditLogsList");
+    if (!audit.items.length) {
+      auditEl.innerHTML = '<p class="muted">Записів аудиту ще немає.</p>';
+      return;
+    }
+    auditEl.innerHTML = audit.items
+      .map(
+        (a) => `
+        <div class="list-item">
+          <div style="flex:1;min-width:0;">
+            <div>
+              <span class="badge badge-info">${escapeHtml(a.action)}</span>
+              <strong>${escapeHtml(a.actor_username)}</strong>
+              <span class="muted">→ ${escapeHtml(a.entity_type)}${a.entity_id ? ` #${escapeHtml(a.entity_id)}` : ""}</span>
+            </div>
+            ${a.details ? `<div class="muted mono" style="margin-top:4px;">${escapeHtml(JSON.stringify(a.details))}</div>` : ""}
+            <div class="muted" style="margin-top:2px;">${formatDateTime(a.created_at)}${a.ip_address ? ` · IP: ${escapeHtml(a.ip_address)}` : ""}</div>
+          </div>
+        </div>`
+      )
+      .join("");
   }
 
   /* KPI Stats */
@@ -699,6 +776,7 @@
     $("tabIssues").classList.add("hidden");
     $("tabProjects").classList.add("hidden");
     $("tabSettings").classList.add("hidden");
+    $("tabSystem").classList.add("hidden");
     $("tabProfile").classList.add("hidden");
     $("issueDetailView").classList.remove("hidden");
     renderIssueDetail();
@@ -952,18 +1030,83 @@
     return lines.join("\n");
   }
 
-  /* Users (Admin) */
+  /* Users (Admin: full management) */
   async function loadUsers() {
     const users = await api("/api/v1/users");
-    $("usersList").innerHTML = users
-      .map(
-        (u) => `
+    const container = $("usersList");
+    container.innerHTML = users
+      .map((u) => {
+        const isSelf = u.id === state.user?.id;
+        return `
         <div class="list-item">
-          <div><strong>${escapeHtml(u.username)}</strong> <span class="badge">${escapeHtml(u.role)}</span></div>
-          <span class="muted">${formatDateTime(u.created_at)}</span>
-        </div>`
-      )
+          <div>
+            <strong>${escapeHtml(u.username)}</strong>
+            <span class="badge">${escapeHtml(u.role)}</span>
+            ${u.is_active ? "" : '<span class="badge badge-error">заблоковано</span>'}
+            ${isSelf ? '<span class="badge badge-info">ви</span>' : ""}
+            <div class="muted">${formatDateTime(u.created_at)}</div>
+          </div>
+          ${
+            isSelf
+              ? ""
+              : `<div class="key-actions">
+                   <button type="button" class="btn btn-secondary btn-sm" data-user-role="${u.id}" data-cur-role="${escapeHtml(u.role)}">⇄ ${u.role === "admin" ? "member" : "admin"}</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-user-toggle="${u.id}" data-cur-active="${u.is_active ? "1" : "0"}">${u.is_active ? "Заблокувати" : "Розблокувати"}</button>
+                   <button type="button" class="btn btn-ghost btn-sm" data-user-reset="${u.id}" data-uname="${escapeHtml(u.username)}">🔑 Пароль</button>
+                   <button type="button" class="btn btn-danger btn-sm" data-user-del="${u.id}" data-uname="${escapeHtml(u.username)}">Видалити</button>
+                 </div>`
+          }
+        </div>`;
+      })
       .join("");
+
+    container.querySelectorAll("[data-user-role]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nextRole = btn.dataset.curRole === "admin" ? "member" : "admin";
+        await api(`/api/v1/users/${btn.dataset.userRole}`, {
+          method: "PATCH",
+          body: JSON.stringify({ role: nextRole }),
+        });
+        showToast(`Роль змінено на ${nextRole}`);
+        loadUsers();
+      });
+    });
+
+    container.querySelectorAll("[data-user-toggle]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nextActive = btn.dataset.curActive !== "1";
+        await api(`/api/v1/users/${btn.dataset.userToggle}`, {
+          method: "PATCH",
+          body: JSON.stringify({ is_active: nextActive }),
+        });
+        showToast(nextActive ? "Користувача розблоковано" : "Користувача заблоковано");
+        loadUsers();
+      });
+    });
+
+    container.querySelectorAll("[data-user-reset]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const pw = prompt(`Введіть новий пароль для "${btn.dataset.uname}" (мін. 8 символів):`);
+        if (!pw || pw.length < 8) {
+          if (pw !== null) showToast("Пароль має бути від 8 символів");
+          return;
+        }
+        await api(`/api/v1/users/${btn.dataset.userReset}`, {
+          method: "PATCH",
+          body: JSON.stringify({ new_password: pw }),
+        });
+        showToast("Пароль користувача скинуто");
+      });
+    });
+
+    container.querySelectorAll("[data-user-del]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm(`Видалити користувача "${btn.dataset.uname}" назавжди?`)) return;
+        await api(`/api/v1/users/${btn.dataset.userDel}`, { method: "DELETE" });
+        showToast("Користувача видалено");
+        loadUsers();
+      });
+    });
   }
 
   /* Event Bindings */
@@ -971,6 +1114,30 @@
     $("mobileMenuBtn").addEventListener("click", openDrawer);
     $("drawerCloseBtn").addEventListener("click", closeDrawer);
     $("drawerBackdrop").addEventListener("click", closeDrawer);
+
+    $("setupForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("setupError").classList.add("hidden");
+      try {
+        const res = await api("/api/v1/setup/complete", {
+          method: "POST",
+          body: JSON.stringify({
+            admin_username: $("setupUsername").value.trim(),
+            admin_password: $("setupPassword").value,
+            instance_name: $("setupInstanceName").value.trim(),
+            org_name: $("setupOrgName").value.trim(),
+            contact_email: $("setupContactEmail").value.trim() || null,
+          }),
+        });
+        $("setupPassword").value = "";
+        await loadPublicConfig();
+        await enterApp(res.user);
+        showToast("Налаштування завершено! Ласкаво просимо.");
+      } catch (err) {
+        $("setupError").textContent = err.message;
+        $("setupError").classList.remove("hidden");
+      }
+    });
 
     $("loginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1229,6 +1396,10 @@
             repo_url: $("setRepoUrl").value.trim(),
             default_retention_days: Number($("setRetentionDays").value) || 30,
             key_reveal_hours: Number($("setKeyRevealHours").value) || 48,
+            max_event_body_bytes: Number($("setMaxBodyBytes").value) || 262144,
+            max_events_per_issue: Number($("setMaxEventsPerIssue").value) || 500,
+            default_rate_limit_rpm: Number($("setDefaultRpm").value) || 120,
+            retention_interval_hours: Number($("setRetentionInterval").value) || 6,
           }),
         });
         applyPublicConfig(updated);
@@ -1236,6 +1407,22 @@
       } catch (err) {
         showToast(err.message);
       }
+    });
+
+    $("refreshSystemBtn").addEventListener("click", () => loadSystemTab());
+
+    $("runMaintenanceBtn").addEventListener("click", async () => {
+      try {
+        const res = await api("/api/v1/system/maintenance", { method: "POST" });
+        showToast(`Очищено подій: ${res.purged_events}, ключів: ${res.purged_key_reveals}${res.vacuum_ran ? ", VACUUM ✓" : ""}`);
+        loadSystemTab();
+      } catch (err) {
+        showToast(err.message);
+      }
+    });
+
+    $("downloadBackupBtn").addEventListener("click", () => {
+      window.location.href = "/api/v1/system/backup";
     });
 
     $("changePasswordForm").addEventListener("submit", async (e) => {

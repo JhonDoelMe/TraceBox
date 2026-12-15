@@ -26,7 +26,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/app.css?v=0.3.0" />
+  <link rel="stylesheet" href="/static/css/app.css?v=0.4.0" />
 </head>
 <body>
   <!-- PWA Install Top Banner (full-width header banner with "Пізніше") -->
@@ -45,6 +45,46 @@
       </div>
     </div>
   </div>
+
+  <!-- First-Run Web Setup Wizard (Zero-.env) -->
+  <section id="setupView" class="login-shell hidden">
+    <div class="login-wrapper" style="max-width: 460px;">
+      <div class="login-card">
+        <div class="login-brand">
+          <img src="/static/icons/logo.svg" alt="TraceBox" width="48" height="48" />
+          <div>
+            <h1>Початкове налаштування</h1>
+            <p class="muted">Zero-.env майстер · <span class="js-app-version">v0.4.0</span></p>
+          </div>
+        </div>
+        <p class="muted" style="margin-bottom: 14px;">Створіть першого адміністратора та задайте параметри інстансу. Після завершення майстер автоматично вимкнеться.</p>
+        <form id="setupForm" class="form-stack">
+          <label class="field">
+            <span>Логін адміністратора</span>
+            <input id="setupUsername" type="text" value="admin" minlength="3" maxlength="64" required />
+          </label>
+          <label class="field">
+            <span>Пароль адміністратора (мін. 12 символів)</span>
+            <input id="setupPassword" type="password" minlength="12" maxlength="128" autocomplete="new-password" required />
+          </label>
+          <label class="field">
+            <span>Назва інстансу</span>
+            <input id="setupInstanceName" type="text" value="TraceBox" maxlength="80" required />
+          </label>
+          <label class="field">
+            <span>Організація / Автор</span>
+            <input id="setupOrgName" type="text" value="TraceBox Self-Hosted" maxlength="120" required />
+          </label>
+          <label class="field">
+            <span>Контактний Email (необов'язково)</span>
+            <input id="setupContactEmail" type="email" maxlength="120" placeholder="admin@example.com" />
+          </label>
+          <div id="setupError" class="alert-error hidden"></div>
+          <button type="submit" class="btn btn-primary btn-full">🚀 Завершити налаштування</button>
+        </form>
+      </div>
+    </div>
+  </section>
 
   <!-- Login Screen -->
   <section id="loginView" class="login-shell hidden">
@@ -108,6 +148,7 @@
       <button class="drawer-item active" data-tab="issues">🐞 Помилки</button>
       <button class="drawer-item" data-tab="projects">🔑 Проєкти та ключі</button>
       <button class="drawer-item js-admin-only hidden" data-tab="settings">⚙️ Налаштування</button>
+      <button class="drawer-item js-admin-only hidden" data-tab="system">🛡️ Система та аудит</button>
       <button class="drawer-item" data-tab="profile">👤 Профіль</button>
     </nav>
     <div class="drawer-section">
@@ -140,6 +181,7 @@
           <button class="nav-tab active" data-tab="issues">Помилки</button>
           <button class="nav-tab" data-tab="projects">Проєкти та ключі</button>
           <button class="nav-tab js-admin-only hidden" data-tab="settings">Налаштування</button>
+          <button class="nav-tab js-admin-only hidden" data-tab="system">Система</button>
           <button class="nav-tab" data-tab="profile">Профіль</button>
         </nav>
 
@@ -358,10 +400,56 @@
                 <input id="setKeyRevealHours" type="number" min="1" max="168" value="48" required />
               </label>
             </div>
+            <div class="two-col-compact">
+              <label class="field">
+                <span>Макс. розмір події (байт, 4096–2097152)</span>
+                <input id="setMaxBodyBytes" type="number" min="4096" max="2097152" value="262144" required />
+              </label>
+              <label class="field">
+                <span>Ліміт подій на один Issue (захист диска)</span>
+                <input id="setMaxEventsPerIssue" type="number" min="10" max="10000" value="500" required />
+              </label>
+            </div>
+            <div class="two-col-compact">
+              <label class="field">
+                <span>Типовий rate-limit (запитів/хв)</span>
+                <input id="setDefaultRpm" type="number" min="1" max="10000" value="120" required />
+              </label>
+              <label class="field">
+                <span>Інтервал фонового очищення (годин)</span>
+                <input id="setRetentionInterval" type="number" min="1" max="168" value="6" required />
+              </label>
+            </div>
             <div>
               <button type="submit" class="btn btn-primary">💾 Зберегти налаштування</button>
             </div>
           </form>
+        </div>
+      </section>
+
+      <!-- System, Backups & Audit Log View (Admin ONLY) -->
+      <section id="tabSystem" class="tab-panel hidden">
+        <div class="two-col">
+          <div class="card">
+            <div class="card-header">
+              <h2>🛡️ Інфраструктура та БД</h2>
+              <button id="refreshSystemBtn" class="btn btn-ghost btn-sm" type="button">↻ Оновити</button>
+            </div>
+            <div id="systemStatusGrid" class="kv-grid"></div>
+            <div class="divider-top" style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="runMaintenanceBtn" class="btn btn-secondary btn-sm" type="button">🧹 Очистити й стиснути БД</button>
+              <button id="downloadBackupBtn" class="btn btn-primary btn-sm" type="button">💾 Завантажити бекап (.zip)</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <h2>📜 Журнал аудиту безпеки</h2>
+            </div>
+            <div id="auditLogsList" class="stack-sm">
+              <p class="muted">Завантаження записів аудиту...</p>
+            </div>
+          </div>
         </div>
       </section>
 
@@ -428,6 +516,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/app.js?v=0.3.0"></script>
+  <script src="/static/js/app.js?v=0.4.0"></script>
 </body>
 </html>

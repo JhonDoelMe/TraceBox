@@ -14,6 +14,7 @@ from app.schemas import IngestEventRequest, IngestEventResponse
 from app.services.ingest import ingest_event
 from app.services.rate_limiter import rate_limiter
 from app.services.security import hash_api_key
+from app.services.settings import get_effective_settings
 
 router = APIRouter(prefix="/api/v1", tags=["ingest"])
 
@@ -97,7 +98,7 @@ async def ingest_endpoint(
         response.headers["Access-Control-Allow-Origin"] = origin
         response.headers["Vary"] = "Origin"
 
-    allowed, retry_after = rate_limiter.allow(api_key.id, api_key.rate_limit_rpm)
+    allowed, retry_after = await rate_limiter.allow_async(api_key.id, api_key.rate_limit_rpm)
     if not allowed:
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -105,11 +106,12 @@ async def ingest_endpoint(
             headers={"Retry-After": str(retry_after)},
         )
 
+    max_body = int(get_effective_settings(settings).get("max_event_body_bytes", settings.max_event_body_bytes))
     body = await request.body()
-    if len(body) > settings.max_event_body_bytes:
+    if len(body) > max_body:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"Payload exceeds limit of {settings.max_event_body_bytes} bytes",
+            detail=f"Payload exceeds limit of {max_body} bytes",
         )
 
     try:

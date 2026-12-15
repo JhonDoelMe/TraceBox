@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.database import get_db
 from app.models import User
+from app.services.auth_security import is_token_revoked
 from app.services.security import (
     SESSION_COOKIE_NAME,
     decode_access_token,
@@ -14,7 +15,7 @@ from app.services.security import (
 )
 
 
-def _extract_jwt(request: Request) -> str | None:
+def extract_jwt_from_request(request: Request) -> str | None:
     cookie_token = request.cookies.get(SESSION_COOKIE_NAME)
     if cookie_token:
         return cookie_token
@@ -30,7 +31,7 @@ async def get_current_user(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ) -> User:
-    token = _extract_jwt(request)
+    token = extract_jwt_from_request(request)
     if not token:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -42,6 +43,11 @@ async def get_current_user(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired session",
+        )
+    if await is_token_revoked(db, payload.get("jti")):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Session revoked",
         )
     try:
         user_id = int(payload["sub"])

@@ -85,6 +85,12 @@ class UserCreateRequest(BaseModel):
     role: RoleType = "member"
 
 
+class UserUpdateRequest(BaseModel):
+    role: RoleType | None = None
+    is_active: bool | None = None
+    new_password: str | None = Field(default=None, min_length=8, max_length=128)
+
+
 class UserResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -299,6 +305,10 @@ class InstanceSettingsResponse(BaseModel):
     repo_url: str
     default_retention_days: int
     key_reveal_hours: int
+    max_event_body_bytes: int = 262_144
+    default_rate_limit_rpm: int = 120
+    max_events_per_issue: int = 500
+    retention_interval_hours: int = 6
 
 
 class InstanceSettingsUpdateRequest(BaseModel):
@@ -309,3 +319,60 @@ class InstanceSettingsUpdateRequest(BaseModel):
     repo_url: str | None = Field(default=None, max_length=255)
     default_retention_days: int | None = Field(default=None, ge=1, le=365)
     key_reveal_hours: int | None = Field(default=None, ge=1, le=168)
+    max_event_body_bytes: int | None = Field(default=None, ge=4096, le=2_097_152)
+    default_rate_limit_rpm: int | None = Field(default=None, ge=1, le=10000)
+    max_events_per_issue: int | None = Field(default=None, ge=10, le=10000)
+    retention_interval_hours: int | None = Field(default=None, ge=1, le=168)
+
+
+class SetupStatusResponse(BaseModel):
+    setup_required: bool
+    version: str
+    db_dialect: str
+
+
+class SetupCompleteRequest(BaseModel):
+    admin_username: str = Field(..., min_length=3, max_length=64)
+    admin_password: str = Field(..., min_length=12, max_length=128)
+    instance_name: str = Field(default="TraceBox", min_length=1, max_length=80)
+    org_name: str = Field(default="TraceBox Self-Hosted", min_length=1, max_length=120)
+    public_url: str | None = Field(default=None, max_length=255)
+    contact_email: str | None = Field(default=None, max_length=120)
+
+
+class SystemStatusResponse(BaseModel):
+    version: str
+    app_env: str
+    db_dialect: str
+    db_size_bytes: int | None
+    redis_status: str
+    bootstrap_mode: str
+    env_file_present: bool
+    users_count: int
+    projects_count: int
+    issues_count: int
+    events_count: int
+    audit_logs_count: int
+
+
+class MaintenanceResponse(BaseModel):
+    purged_events: int
+    purged_key_reveals: int
+    purged_security_records: int
+    vacuum_ran: bool
+
+
+class AuditLogItem(BaseModel):
+    id: int
+    actor_username: str
+    action: str
+    entity_type: str
+    entity_id: str | None
+    details: dict[str, Any] | None = None
+    ip_address: str | None
+    created_at: datetime
+
+
+class AuditLogListResponse(BaseModel):
+    items: list[AuditLogItem]
+    total: int

@@ -5,26 +5,42 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlparse
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
 from app.database import dispose_engine, get_session_factory, init_db_engine
-from app.routers import auth, health, ingest, issues, legal, projects, settings as settings_router
+from app.routers import (
+    auth,
+    health,
+    ingest,
+    issues,
+    legal,
+    projects,
+    settings as settings_router,
+    setup,
+    system,
+)
 from app.services.bootstrap import ensure_initial_admin
+from app.services.redis_store import close_redis, init_redis
 from app.services.retention import purge_expired_events
-from app.services.settings import load_instance_settings
+from app.services.security import SESSION_COOKIE_NAME
+from app.services.settings import get_effective_settings, load_instance_settings
 
 logger = logging.getLogger("tracebox")
 
 FRONTEND_DIR = Path(__file__).resolve().parents[2] / "frontend"
 
+_MUTATING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
-async def _retention_loop(interval_hours: int) -> None:
-    interval_seconds = max(300, interval_hours * 3600)
+
+async def _retention_loop() -> None:
     while True:
+        hours = int(get_effective_settings().get("retention_interval_hours", 6))
+        interval_seconds = max(300, hours * 3600)
         await asyncio.sleep(interval_seconds)
         try:
             factory = get_session_factory()
@@ -36,20 +52,35 @@ async def _retention_loop(interval_hours: int) -> None:
             logger.exception("Retention background loop failed")
 
 
+def _origin_matches_host(origin: str, request: Request) -> bool:
+    parsed = urlparse(origin.strip())
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return False
+    req_host = (
+        request.headers.get("x-forwarded-host")
+        or request.headers.get("host")
+        or ""
+    ).split(",")[0].strip().lower()
+    return parsed.netloc.lower() == req_host
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     cfg = settings or get_settings()
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+        # Zero-.env bootstrap: auto-generate SECRET_KEY into data/instance.config.json if unset
+        cfg.apply_bootstrap_config(auto_generate_secret=True)
         cfg.validate_production_safety()
         init_db_engine(cfg)
+        await init_redis(cfg.redis_url)
 
         factory = get_session_factory()
         async with factory() as session:
             await ensure_initial_admin(session, cfg)
             await load_instance_settings(session)
 
-        retention_task = asyncio.create_task(_retention_loop(cfg.retention_interval_hours))
+        retention_task = asyncio.create_task(_retention_loop())
         try:
             yield
         finally:
@@ -58,6 +89,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await retention_task
             except asyncio.CancelledError:
                 pass
+            await close_redis()
             await dispose_engine()
 
     docs_url = None if cfg.is_production else "/docs"
@@ -73,12 +105,55 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
 
+    @app.middleware("http")
+    async def security_headers_and_csrf(request: Request, call_next):
+        # CSRF Origin verification for cookie-authenticated mutations (excluding API-key ingest)
+        if (
+            request.method in _MUTATING_METHODS
+            and request.url.path.startswith("/api/v1/")
+            and request.url.path != "/api/v1/ingest"
+            and SESSION_COOKIE_NAME in request.cookies
+        ):
+            origin = request.headers.get("origin")
+            if origin and not _origin_matches_host(origin, request):
+                allowed_ui = [o.rstrip("/").lower() for o in cfg.ui_origins_list]
+                if origin.rstrip("/").lower() not in allowed_ui:
+                    return JSONResponse(
+                        status_code=403,
+                        content={"detail": "CSRF origin mismatch"},
+                    )
+
+        response = await call_next(request)
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        response.headers.setdefault(
+            "Permissions-Policy", "geolocation=(), microphone=(), camera=()"
+        )
+        response.headers.setdefault(
+            "Content-Security-Policy",
+            (
+                "default-src 'self'; "
+                "script-src 'self' 'unsafe-inline'; "
+                "style-src 'self' 'unsafe-inline'; "
+                "img-src 'self' data:; "
+                "connect-src 'self'; "
+                "object-src 'none'; "
+                "frame-ancestors 'none'; "
+                "base-uri 'self'; "
+                "form-action 'self'"
+            ),
+        )
+        return response
+
     app.include_router(health.router)
     app.include_router(ingest.router)
+    app.include_router(setup.router)
     app.include_router(auth.router)
     app.include_router(projects.router)
     app.include_router(issues.router)
     app.include_router(settings_router.router)
+    app.include_router(system.router)
     app.include_router(legal.router)
 
     if FRONTEND_DIR.is_dir():

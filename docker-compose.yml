@@ -6,9 +6,12 @@ services:
     container_name: tracebox
     restart: unless-stopped
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
-      DATABASE_URL: sqlite+aiosqlite:////app/data/tracebox.db
+      APP_ENV: production
+      DATABASE_URL: ${DATABASE_URL:-sqlite+aiosqlite:////app/data/tracebox.db}
+      TRACEBOX_INSTANCE_CONFIG: /app/data/instance.config.json
     ports:
       - "127.0.0.1:8095:8090"
       - "172.17.0.1:8095:8090"

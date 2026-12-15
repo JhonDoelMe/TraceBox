@@ -12,7 +12,6 @@ from app.config import Settings, get_settings
 from app.database import Base, dispose_engine, get_engine, get_session_factory, init_db_engine
 from app.main import create_app
 from app.models import ApiKey, Project
-from app.routers.auth import reset_login_lockouts
 from app.services.rate_limiter import rate_limiter
 from app.services.security import generate_api_key
 from app.services.settings import reset_settings_cache
@@ -23,13 +22,15 @@ async def test_settings(tmp_path: Path) -> AsyncIterator[Settings]:
     db_file = tmp_path / "test_tracebox.db"
     settings = Settings(
         app_env="development",
+        secret_key="test-secret-key-at-least-32-chars-long-0123456789",
+        admin_username="admin",
+        admin_password="TestAdminPassword123!",
         database_url=f"sqlite+aiosqlite:///{db_file.as_posix()}",
         max_event_body_bytes=65_536,
         retention_interval_hours=24,
     )
     get_settings.cache_clear()
     rate_limiter.reset()
-    reset_login_lockouts()
     reset_settings_cache()
     init_db_engine(settings)
     engine = get_engine()
@@ -41,6 +42,7 @@ async def test_settings(tmp_path: Path) -> AsyncIterator[Settings]:
         await dispose_engine()
         get_settings.cache_clear()
         rate_limiter.reset()
+        reset_settings_cache()
 
 
 @pytest_asyncio.fixture
@@ -56,6 +58,9 @@ async def client(test_settings: Settings, monkeypatch: pytest.MonkeyPatch) -> As
     monkeypatch.setattr("app.routers.health.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.auth.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.projects.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.routers.settings.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.routers.setup.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.routers.system.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.services.settings.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.deps.get_settings", lambda: test_settings)
     app = create_app(test_settings)
