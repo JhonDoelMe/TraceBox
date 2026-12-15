@@ -1,4 +1,4 @@
-# Довідник REST API TraceBox (`v0.6.0`)
+# Довідник REST API TraceBox (`v0.7.0`)
 
 Базовий префікс більшості ендпоінтів: `/api/v1`.  
 Інтерактивна OpenAPI-документація доступна за адресами `/docs` та `/openapi.json` у режимі `APP_ENV=development` (у `production` за замовчуванням вимкнена для зменшення поверхні атаки).
@@ -26,6 +26,8 @@
 | `GET` | `/api/v1/setup/status` | Публічний | Повертає `{ "needs_setup": bool }` для запуску Web Setup Wizard. |
 | `POST` | `/api/v1/setup/complete` | Публічний (одноразово) | Створює першого адміністратора та стартові налаштування інстансу. Повертає `409`, якщо система вже налаштована. |
 | `GET` | `/api/v1/public-config` | Публічний | Повертає безпечні публічні параметри брендингу (`instance_name`, `version`, `public_url`, `org_name`, `contact_email`, `repo_url`). |
+| `GET` | `/downloads`, `/guides` | Публічний | Публічні сторінки завантаження SDK/шаблонів (із SHA-256) та інтерактивних інструкцій підключення. |
+| `GET` | `/sdk/tracebox.js`, `/downloads/file/{file_id}`, `/api/v1/downloads/catalog` | Публічний | Allowlisted скачування SDK (`python-sdk`, `js-sdk`, `php-sdk`, `node-sdk`, `docker-compose`, `nginx-example`, `server-zip`) та пряме підключення JS SDK (CORS `*`). |
 | `GET` | `/license`, `/privacy`, `/terms` | Публічний | HTML-сторінки ліцензії MIT, політики конфіденційності та умов використання з підстановкою реквізитів із БД. |
 
 ---
@@ -37,6 +39,8 @@
 | `POST` | `/api/v1/auth/login` | Публічний | Логін (`username`, `password`) → повертає JWT `access_token`. Захищений Dual-Key Lockout (`429` + `Retry-After`). |
 | `POST` | `/api/v1/auth/logout` | Будь-яка | Додає `jti` поточного JWT до `revoked_tokens` (+ Redis). |
 | `GET` | `/api/v1/auth/me` | Будь-яка | Профіль поточного користувача. |
+| `GET` | `/api/v1/auth/profile` | Будь-яка | Розширений профіль: метадані поточної сесії (IP, `jti`, User-Agent, термін дії), лічильники та 10 останніх дій з аудиту. |
+| `POST` | `/api/v1/auth/logout-all` | Будь-яка | Негайно завершує **всі** активні сесії користувача на всіх пристроях (`tokens_valid_after` + `revoked_tokens`). |
 | `POST` | `/api/v1/auth/change-password` | Будь-яка | Зміна власного пароля з відкликанням поточного токена. |
 | `GET` | `/api/v1/users` | `admin` | Список користувачів. |
 | `POST` | `/api/v1/users` | `admin` | Створення користувача (`username`, `password`, `role`: `admin` \| `viewer`). |
@@ -146,3 +150,4 @@
 | `POST` | `/api/v1/system/maintenance` | `admin` | Ручний запуск retention-очищення подій і прострочених токенів. |
 | `GET` | `/api/v1/system/backup` | `admin` | WAL-безпечне вивантаження резервної копії SQLite у `.zip` (з файлом `SHA256SUMS.txt`). |
 | `GET` | `/api/v1/system/audit` | `admin` | Пагінований перегляд журналу аудиту `audit_logs` із фільтром за дією. |
+| `POST` | `/api/v1/system/test-sanitizer` | `admin` | Інтерактивна перевірка Zero-Leak скраббера на тестовому тексті чи JSON (повертає замаскований результат і лічильник `[REDACTED]`). |

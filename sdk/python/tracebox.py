@@ -18,6 +18,7 @@ import linecache
 import logging
 import os
 import queue
+import re
 import sys
 import threading
 import traceback
@@ -29,15 +30,59 @@ from typing import Any
 
 logger = logging.getLogger("tracebox.sdk")
 
+_REDACTED = "[REDACTED]"
 _SENSITIVE_HEADERS = frozenset(
     {
         "authorization",
         "cookie",
         "set-cookie",
         "x-api-key",
+        "x-sentry-auth",
         "proxy-authorization",
     }
 )
+_SENSITIVE_KEY_PARTS = (
+    "password", "passwd", "pwd", "secret", "token", "authorization",
+    "cookie", "api_key", "apikey", "private_key", "access_key", "client_secret", "dsn",
+)
+_SCRUB_PATTERNS = (
+    re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----", re.I),
+    re.compile(r"\b(?:Bearer|Basic|Token)\s+[A-Za-z0-9\-._~+/]+=*", re.I),
+    re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"),
+    re.compile(r"\btbx_[A-Za-z0-9\-_]{16,}\b"),
+    re.compile(r"\b\d{8,11}:AA[A-Za-z0-9_-]{28,}\b"),
+    re.compile(r"\b(?:GOCSPX-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{20,})\b"),
+)
+_URL_CREDS_RE = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^:@/\s]{1,64}:)([^@/\s]{1,256})(@)", re.I)
+_QUERY_SECRET_RE = re.compile(r"([?&](?:token|access_token|api_key|apikey|secret|password|sentry_key|sig)=)([^&#\s]+)", re.I)
+
+
+def _scrub_str(val: str) -> str:
+    out = _URL_CREDS_RE.sub(rf"\1{_REDACTED}\3", val)
+    out = _QUERY_SECRET_RE.sub(rf"\1{_REDACTED}", out)
+    for rx in _SCRUB_PATTERNS:
+        out = rx.sub(_REDACTED, out)
+    return out
+
+
+def _scrub_obj(val: Any, depth: int = 0) -> Any:
+    if depth >= 6 or val is None or isinstance(val, (bool, int, float)):
+        return val
+    if isinstance(val, str):
+        return _scrub_str(val)
+    if isinstance(val, dict):
+        res: dict[str, Any] = {}
+        for k, v in val.items():
+            ks = str(k)
+            kl = ks.lower().replace("-", "_")
+            if any(part in kl for part in _SENSITIVE_KEY_PARTS):
+                res[ks] = _REDACTED
+            else:
+                res[ks] = _scrub_obj(v, depth + 1)
+        return res
+    if isinstance(val, (list, tuple)):
+        return [_scrub_obj(i, depth + 1) for i in val[:100]]
+    return _scrub_str(str(val))
 
 
 class _TraceBoxClient:
@@ -89,7 +134,8 @@ class _TraceBoxClient:
         self._stop_event.set()
 
     def _send(self, payload: dict[str, Any]) -> None:
-        data = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+        safe_payload = _scrub_obj(payload)
+        data = json.dumps(safe_payload, ensure_ascii=False, default=str).encode("utf-8")
         req = urllib.request.Request(
             self.ingest_url,
             data=data,
@@ -97,7 +143,7 @@ class _TraceBoxClient:
             headers={
                 "Content-Type": "application/json",
                 "X-API-Key": self.api_key,
-                "User-Agent": "tracebox-python/0.1.0",
+                "User-Agent": "tracebox-python/0.7.0",
             },
         )
         try:

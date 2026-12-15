@@ -140,6 +140,10 @@
       : "";
     document.querySelectorAll(".js-legal-links").forEach((el) => {
       el.innerHTML = `
+        <a href="/downloads">📦 Плагіни</a>
+        <span class="footer-dot">•</span>
+        <a href="/guides">📘 Інструкції</a>
+        <span class="footer-dot">•</span>
         <a href="/license" target="_blank" rel="noopener">📜 Ліцензія MIT</a>
         <span class="footer-dot">•</span>
         <a href="/privacy" target="_blank" rel="noopener">🔒 Конфіденційність</a>
@@ -178,7 +182,7 @@
       btn.textContent = isNarrow ? THEME_ICONS[mode] : THEME_LABELS[mode];
       btn.title = `Тема: ${THEME_LABELS[mode]}`;
     }
-    document.querySelectorAll("#drawerThemeGroup .pill").forEach((p) => {
+    document.querySelectorAll("#drawerThemeGroup .pill, #profileThemeGroup .pill").forEach((p) => {
       p.classList.toggle("active", p.dataset.themeSet === mode);
     });
   }
@@ -211,7 +215,7 @@
       setThemeMode(order[(order.indexOf(cur) + 1) % order.length]);
     });
 
-    document.querySelectorAll("#drawerThemeGroup .pill").forEach((btn) => {
+    document.querySelectorAll("#drawerThemeGroup .pill, #profileThemeGroup .pill").forEach((btn) => {
       btn.addEventListener("click", () => setThemeMode(btn.dataset.themeSet));
     });
   }
@@ -326,16 +330,29 @@
     }
   }
 
+  function switchSettingsSubTab(subName) {
+    document.querySelectorAll("#settingsSubTabs [data-subtab]").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.subtab === subName);
+    });
+    document.querySelectorAll(".settings-subpanel").forEach((panel) => {
+      panel.classList.toggle("hidden", panel.id !== `subtab-${subName}`);
+    });
+    if (subName === "storage") loadSystemStatusOnly();
+    if (subName === "users") loadUsers();
+    if (subName === "audit") loadAuditLogOnly();
+  }
+
   function switchTab(tabName) {
     closeDrawer();
     document.querySelectorAll(".nav-tab, .drawer-item").forEach((btn) => {
-      btn.classList.toggle("active", btn.dataset.tab === tabName);
+      if (btn.dataset && btn.dataset.tab) {
+        btn.classList.toggle("active", btn.dataset.tab === tabName);
+      }
     });
     $("tabIssues").classList.toggle("hidden", tabName !== "issues");
     $("issueDetailView").classList.add("hidden");
     $("tabProjects").classList.toggle("hidden", tabName !== "projects");
     $("tabSettings").classList.toggle("hidden", tabName !== "settings");
-    $("tabSystem").classList.toggle("hidden", tabName !== "system");
     $("tabProfile").classList.toggle("hidden", tabName !== "profile");
 
     if (tabName === "issues") {
@@ -343,9 +360,11 @@
       loadIssues();
     }
     if (tabName === "projects") loadProjects(true);
-    if (tabName === "settings" && state.user?.role === "admin") loadAdminSettings();
-    if (tabName === "system" && state.user?.role === "admin") loadSystemTab();
-    if (tabName === "profile" && state.user?.role === "admin") loadUsers();
+    if (tabName === "settings" && state.user?.role === "admin") {
+      loadAdminSettings();
+      loadSystemStatusOnly();
+    }
+    if (tabName === "profile") loadProfileSummary();
   }
 
   /* Admin Instance Settings */
@@ -363,6 +382,9 @@
     $("setMaxEventsPerIssue").value = String(cfg.max_events_per_issue || 500);
     $("setDefaultRpm").value = String(cfg.default_rate_limit_rpm || 120);
     $("setRetentionInterval").value = String(cfg.retention_interval_hours || 6);
+    if ($("setCustomScrubPatterns")) {
+      $("setCustomScrubPatterns").value = cfg.custom_scrub_patterns || "";
+    }
   }
 
   /* System Status, Backups & Audit Log */
@@ -373,12 +395,8 @@
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
   }
 
-  async function loadSystemTab() {
-    const [sys, audit] = await Promise.all([
-      api("/api/v1/system/status"),
-      api("/api/v1/system/audit?limit=40"),
-    ]);
-
+  async function loadSystemStatusOnly() {
+    const sys = await api("/api/v1/system/status");
     const metrics = [
       ["Версія", `v${sys.version} (${sys.app_env})`],
       ["База даних", sys.db_dialect],
@@ -395,10 +413,15 @@
           `<div class="kv-item"><div class="kv-key">${escapeHtml(k)}</div><div class="mono">${escapeHtml(v)}</div></div>`
       )
       .join("");
+  }
 
+  async function loadAuditLogOnly() {
+    const actionVal = ($("auditActionFilter")?.value || "").trim();
+    const qs = actionVal ? `?limit=50&action=${encodeURIComponent(actionVal)}` : "?limit=50";
+    const audit = await api(`/api/v1/system/audit${qs}`);
     const auditEl = $("auditLogsList");
     if (!audit.items.length) {
-      auditEl.innerHTML = '<p class="muted">Записів аудиту ще немає.</p>';
+      auditEl.innerHTML = '<p class="muted">Записів аудиту за обраним фільтром не знайдено.</p>';
       return;
     }
     auditEl.innerHTML = audit.items
@@ -417,6 +440,62 @@
         </div>`
       )
       .join("");
+  }
+
+  async function loadSystemTab() {
+    await Promise.all([loadSystemStatusOnly(), loadAuditLogOnly()]);
+  }
+
+  /* Rich Profile Summary */
+  async function loadProfileSummary() {
+    try {
+      const prof = await api("/api/v1/auth/profile");
+      if ($("profileRoleBadge")) {
+        $("profileRoleBadge").textContent = prof.role;
+      }
+      const acctRows = [
+        ["Логін", prof.username],
+        ["Роль / Статус", `${prof.role} · ${prof.is_active ? "активний" : "заблоковано"}`],
+        ["Створено", formatDateTime(prof.created_at)],
+        ["Останній вхід", prof.last_login_at ? `${formatDateTime(prof.last_login_at)}${prof.last_login_ip ? ` (${prof.last_login_ip})` : ""}` : "—"],
+        ["Проєкти / Ключі", `${prof.projects_count} / ${prof.active_keys_count} активн.`],
+        ["Відкриті Issues", String(prof.unresolved_issues_count)],
+      ];
+      $("profileSummaryGrid").innerHTML = acctRows
+        .map(([k, v]) => `<div class="kv-item"><div class="kv-key">${escapeHtml(k)}</div><div class="mono">${escapeHtml(v)}</div></div>`)
+        .join("");
+
+      const sessRows = [
+        ["Поточний IP", prof.session_ip || "—"],
+        ["ID сесії (jti)", prof.session_jti_prefix ? `${prof.session_jti_prefix}…` : "—"],
+        ["Видано", prof.session_issued_at ? formatDateTime(prof.session_issued_at) : "—"],
+        ["Дійсна до", prof.session_expires_at ? formatDateTime(prof.session_expires_at) : "—"],
+        ["Пристрій", (prof.session_user_agent || "—").slice(0, 72)],
+      ];
+      $("profileSessionGrid").innerHTML = sessRows
+        .map(([k, v]) => `<div class="kv-item"><div class="kv-key">${escapeHtml(k)}</div><div class="mono">${escapeHtml(v)}</div></div>`)
+        .join("");
+
+      const actEl = $("profileActivityList");
+      if (!prof.recent_activity || !prof.recent_activity.length) {
+        actEl.innerHTML = '<p class="muted">Особистих записів активності ще немає.</p>';
+      } else {
+        actEl.innerHTML = prof.recent_activity
+          .map(
+            (a) => `
+            <div class="list-item">
+              <div style="flex:1;min-width:0;">
+                <span class="badge badge-info">${escapeHtml(a.action)}</span>
+                <span class="muted">${escapeHtml(a.entity_type)}${a.entity_id ? ` #${escapeHtml(a.entity_id)}` : ""}</span>
+                <div class="muted" style="margin-top:2px;">${formatDateTime(a.created_at)}${a.ip_address ? ` · IP: ${escapeHtml(a.ip_address)}` : ""}</div>
+              </div>
+            </div>`
+          )
+          .join("");
+      }
+    } catch (err) {
+      showToast(err.message);
+    }
   }
 
   /* KPI Stats */
@@ -499,7 +578,9 @@
     const dsn = buildSentryDsn(apiKeyPlaceholder, pid);
     const snippets = {
       python: `import tracebox\n\ntracebox.init(\n    url="${origin}",\n    api_key="${apiKeyPlaceholder}",\n    environment="production",\n    release="1.0.0",\n)\ntracebox.install_fastapi(app)`,
-      js: `<script src="/js/tracebox.js"></script>\n<script>\n  TraceBox.init({\n    url: "${origin}",\n    apiKey: "${apiKeyPlaceholder}",\n    environment: "production",\n    release: "1.0.0"\n  });\n</script>`,
+      js: `<script src="${origin}/sdk/tracebox.js"></script>\n<script>\n  TraceBox.init({\n    url: "${origin}",\n    apiKey: "${apiKeyPlaceholder}",\n    environment: "production",\n    release: "1.0.0"\n  });\n</script>`,
+      node: `const tracebox = require("./tracebox-node");\n\ntracebox.init({\n  url: "${origin}",\n  apiKey: "${apiKeyPlaceholder}",\n  environment: "production",\n  release: "1.0.0",\n});\ntracebox.installGlobalHandlers();\napp.use(tracebox.expressErrorHandler());`,
+      php: `<?php\nrequire_once __DIR__ . '/tracebox.php';\n\nTraceBox::init([\n    'url'         => '${origin}',\n    'api_key'     => '${apiKeyPlaceholder}',\n    'environment' => 'production',\n    'release'     => '1.0.0',\n]);\nTraceBox::installHandlers();`,
       sentry: `# Python (pip install sentry-sdk)\nimport sentry_sdk\n\nsentry_sdk.init(\n    dsn="${dsn}",\n    environment="production",\n    release="1.0.0",\n)\n\n// JavaScript / React / Vue (@sentry/browser)\nSentry.init({\n  dsn: "${dsn}",\n  environment: "production",\n  release: "1.0.0",\n});`,
       curl: `curl -X POST "${origin}/api/v1/ingest" \\\n  -H "Content-Type: application/json" \\\n  -H "X-API-Key: ${apiKeyPlaceholder}" \\\n  -d '{"level":"error","environment":"production","exception_type":"TestError","message":"Hello TraceBox"}'`,
     };
@@ -875,7 +956,6 @@
     $("tabIssues").classList.add("hidden");
     $("tabProjects").classList.add("hidden");
     $("tabSettings").classList.add("hidden");
-    $("tabSystem").classList.add("hidden");
     $("tabProfile").classList.add("hidden");
     $("issueDetailView").classList.remove("hidden");
     renderIssueDetail();
@@ -1549,6 +1629,7 @@
             max_events_per_issue: Number($("setMaxEventsPerIssue").value) || 500,
             default_rate_limit_rpm: Number($("setDefaultRpm").value) || 120,
             retention_interval_hours: Number($("setRetentionInterval").value) || 6,
+            custom_scrub_patterns: $("setCustomScrubPatterns") ? $("setCustomScrubPatterns").value : "",
           }),
         });
         applyPublicConfig(updated);
@@ -1558,7 +1639,61 @@
       }
     });
 
-    $("refreshSystemBtn").addEventListener("click", () => loadSystemTab());
+    document.querySelectorAll("#settingsSubTabs [data-subtab]").forEach((btn) => {
+      btn.addEventListener("click", () => switchSettingsSubTab(btn.dataset.subtab));
+    });
+
+    if ($("testSanitizerBtn")) {
+      $("testSanitizerBtn").addEventListener("click", async () => {
+        const sample = ($("sanitizerSampleInput").value || "").trim();
+        if (!sample) {
+          showToast("Вставте тестовий текст або JSON для перевірки");
+          return;
+        }
+        try {
+          const res = await api("/api/v1/system/test-sanitizer", {
+            method: "POST",
+            body: JSON.stringify({
+              sample,
+              extra_patterns: $("setCustomScrubPatterns") ? $("setCustomScrubPatterns").value : "",
+            }),
+          });
+          const out = $("sanitizerTestOutput");
+          const formatted = res.parsed_as_json ? JSON.stringify(res.sanitized, null, 2) : String(res.sanitized);
+          out.textContent = `// Замасковано фрагментів [REDACTED]: ${res.redactions_count}\n${formatted}`;
+          out.classList.remove("hidden");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+
+    $("refreshSystemBtn").addEventListener("click", () => loadSystemStatusOnly());
+    if ($("refreshAuditBtn")) {
+      $("refreshAuditBtn").addEventListener("click", () => loadAuditLogOnly());
+    }
+    if ($("auditActionFilter")) {
+      let auditTimer = null;
+      $("auditActionFilter").addEventListener("input", () => {
+        clearTimeout(auditTimer);
+        auditTimer = setTimeout(() => loadAuditLogOnly(), 300);
+      });
+    }
+    if ($("refreshProfileBtn")) {
+      $("refreshProfileBtn").addEventListener("click", () => loadProfileSummary());
+    }
+    if ($("logoutAllBtn")) {
+      $("logoutAllBtn").addEventListener("click", async () => {
+        if (!confirm("Завершити всі активні сесії на всіх пристроях (включно з поточною)?")) return;
+        try {
+          await api("/api/v1/auth/logout-all", { method: "POST" });
+          showToast("Усі сесії завершено");
+          showLogin();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
 
     $("runMaintenanceBtn").addEventListener("click", async () => {
       try {

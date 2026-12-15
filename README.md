@@ -1,6 +1,6 @@
 # TraceBox
 
-[![Version](https://img.shields.io/badge/version-0.6.0-0ea5e9.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.7.0-0ea5e9.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](backend/pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-async-009688.svg)](backend/app/main.py)
@@ -11,13 +11,16 @@
 
 ---
 
-## Основні можливості (`v0.6.0`)
+## Основні можливості (`v0.7.0`)
 
 - **Zero-`.env` + Web Setup Wizard (`/setup`):** автогенерація криптостійкого `SECRET_KEY` у `data/instance.config.json` (`chmod 0600`), налаштування першого адміністратора через веб-інтерфейс і зберігання всіх параметрів брендингу, політик та лімітів у БД (`instance_settings`) без хардкоду доменів чи шляхів.
 - **Сумісність із Sentry SDK:** прийом `POST /api/{project_id}/envelope/` (`gzip`/`deflate` із захистом від zip-bomb) і `POST /api/{project_id}/store/`, автоматичний **Sentry DSN** (`https://<key>@<host>/<project_id>`) у картці кожного API-ключа.
-- **Мікро-SDK із нульовими залежностями:**
+- **Повний комплект мікро-SDK (0 залежностей, із клієнтським Zero-Leak скраббером):**
   - Python / FastAPI ASGI — [sdk/python/tracebox.py](sdk/python/tracebox.py)
-  - Browser / PWA / Capacitor — [sdk/js/tracebox.js](sdk/js/tracebox.js)
+  - Browser / PWA / Capacitor — [sdk/js/tracebox.js](sdk/js/tracebox.js) (або напряму `https://<host>/sdk/tracebox.js`)
+  - Node.js / Express — [sdk/node/tracebox-node.js](sdk/node/tracebox-node.js)
+  - PHP / WordPress / Laravel — [sdk/php/tracebox.php](sdk/php/tracebox.php)
+- **Публічний хаб `/downloads` та `/guides`:** завантаження будь-якого SDK із SHA-256 контрольними сумами та інтерактивні інструкції підключення для сторонніх систем без входу в адмінку.
 - **Мультипроєктність і керовані API-ключі (`tbx_...`):**
   - Типи ключів `server` (бекенд) та `browser` (фронтенд із `allowed_origins` CORS-перевіркою).
   - 48-годинне (налаштовується 1–168 год) зашифроване (`Fernet`) вікно перегляду й копіювання ключа з можливістю дострокового блокування (`lock`), ротації в 1 клік (`rotate`) та відкликання (`revoke`).
@@ -86,7 +89,7 @@ alembic upgrade head
 uvicorn app.main:app --host 127.0.0.1 --port 8095 --reload
 ```
 
-Запуск повного набору тестів (38 тестів):
+Запуск повного набору тестів (41 тест):
 
 ```bash
 cd backend

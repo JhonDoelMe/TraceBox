@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -68,6 +70,16 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Session invalidated",
         )
+    if user.tokens_valid_after is not None:
+        tva = user.tokens_valid_after
+        if tva.tzinfo is None:
+            tva = tva.replace(tzinfo=timezone.utc)
+        iat = payload.get("iat")
+        if iat is None or int(iat) < int(tva.timestamp()):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Session invalidated",
+            )
     return user
 
 

@@ -23,12 +23,15 @@ from app.schemas import (
     AuditLogItem,
     AuditLogListResponse,
     MaintenanceResponse,
+    SanitizerTestRequest,
+    SanitizerTestResponse,
     SystemStatusResponse,
 )
 from app.services.audit import record_audit
 from app.services.auth_security import purge_expired_security_records
 from app.services.redis_store import get_redis_status
 from app.services.retention import purge_expired_events, purge_expired_key_reveals
+from app.services.sanitizer import REDACTED, sanitize_value
 from app.services.security import resolve_client_ip
 
 router = APIRouter(prefix="/api/v1/system", tags=["system"])
@@ -216,3 +219,32 @@ async def list_audit_logs(
             )
         )
     return AuditLogListResponse(items=items, total=total)
+
+
+@router.post("/test-sanitizer", response_model=SanitizerTestResponse)
+async def test_sanitizer(
+    body: SanitizerTestRequest,
+    _admin: User = Depends(require_admin),
+) -> SanitizerTestResponse:
+    """Preview Zero-Leak scrubbing against arbitrary raw text or JSON payload."""
+    extra_pats: list[str] | None = None
+    if body.extra_patterns is not None:
+        extra_pats = [line.strip() for line in body.extra_patterns.splitlines() if 3 <= len(line.strip()) <= 120][:25]
+
+    parsed_as_json = False
+    try:
+        parsed_obj = json.loads(body.sample)
+        if isinstance(parsed_obj, (dict, list)):
+            sanitized = sanitize_value(parsed_obj, extra_patterns=extra_pats)
+            parsed_as_json = True
+        else:
+            sanitized = sanitize_value(body.sample, extra_patterns=extra_pats)
+    except Exception:
+        sanitized = sanitize_value(body.sample, extra_patterns=extra_pats)
+
+    serialized = json.dumps(sanitized, ensure_ascii=False) if parsed_as_json else str(sanitized)
+    return SanitizerTestResponse(
+        sanitized=sanitized,
+        parsed_as_json=parsed_as_json,
+        redactions_count=serialized.count(REDACTED),
+    )

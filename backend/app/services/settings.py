@@ -21,6 +21,7 @@ ALLOWED_SETTING_KEYS: frozenset[str] = frozenset(
         "default_rate_limit_rpm",
         "max_events_per_issue",
         "retention_interval_hours",
+        "custom_scrub_patterns",
     }
 )
 
@@ -106,4 +107,5 @@ def get_effective_settings(settings: Settings | None = None) -> dict[str, Any]:
         "retention_interval_hours": _effective_int(
             "retention_interval_hours", cfg.retention_interval_hours, min_val=1, max_val=168
         ),
+        "custom_scrub_patterns": _effective_str("custom_scrub_patterns", ""),
     }

@@ -15,12 +15,18 @@ RUN groupadd --gid 10001 appuser \
 COPY backend/requirements.txt /app/backend/requirements.txt
 RUN pip install --no-cache-dir -r /app/backend/requirements.txt
 
-# Copy application code & frontend assets
+# Copy application code, frontend assets, SDK plugins, templates & packager
 COPY backend /app/backend
 COPY frontend /app/frontend
+COPY sdk /app/sdk
+COPY deploy /app/deploy
+COPY scripts/build_install_zip.py /app/scripts/build_install_zip.py
+COPY LICENSE README.md .env.example Dockerfile .dockerignore docker-compose.yml /app/
 
-# Prepare data volume directory owned by appuser
-RUN mkdir -p /app/data && chown -R appuser:appuser /app
+# Build standalone Zero-.env install.zip + .sha256 for public /downloads & prepare data dir
+RUN python /app/scripts/build_install_zip.py \
+    && mkdir -p /app/data \
+    && chown -R appuser:appuser /app
 
 USER appuser
 WORKDIR /app/backend

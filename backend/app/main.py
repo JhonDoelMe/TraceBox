@@ -20,6 +20,7 @@ from app.routers import (
     issues,
     legal,
     projects,
+    public_hub,
     sentry as sentry_router,
     settings as settings_router,
     setup,
@@ -159,6 +160,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(settings_router.router)
     app.include_router(system.router)
     app.include_router(legal.router)
+    app.include_router(public_hub.router)
 
     if FRONTEND_DIR.is_dir():
         app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")

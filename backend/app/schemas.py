@@ -311,6 +311,7 @@ class InstanceSettingsResponse(BaseModel):
     default_rate_limit_rpm: int = 120
     max_events_per_issue: int = 500
     retention_interval_hours: int = 6
+    custom_scrub_patterns: str = ""
 
 
 class InstanceSettingsUpdateRequest(BaseModel):
@@ -325,6 +326,7 @@ class InstanceSettingsUpdateRequest(BaseModel):
     default_rate_limit_rpm: int | None = Field(default=None, ge=1, le=10000)
     max_events_per_issue: int | None = Field(default=None, ge=10, le=10000)
     retention_interval_hours: int | None = Field(default=None, ge=1, le=168)
+    custom_scrub_patterns: str | None = Field(default=None, max_length=4000)
 
 
 class SetupStatusResponse(BaseModel):
@@ -415,3 +417,33 @@ class WebhookTestResponse(BaseModel):
     ok: bool
     status_code: int | None
     error: str | None = None
+
+
+class ProfileSummaryResponse(BaseModel):
+    id: int
+    username: str
+    role: str
+    is_active: bool
+    created_at: datetime
+    last_login_at: datetime | None = None
+    last_login_ip: str | None = None
+    session_ip: str | None = None
+    session_user_agent: str | None = None
+    session_jti_prefix: str | None = None
+    session_issued_at: datetime | None = None
+    session_expires_at: datetime | None = None
+    projects_count: int = 0
+    active_keys_count: int = 0
+    unresolved_issues_count: int = 0
+    recent_activity: list[AuditLogItem] = Field(default_factory=list)
+
+
+class SanitizerTestRequest(BaseModel):
+    sample: str = Field(..., min_length=1, max_length=8000)
+    extra_patterns: str | None = Field(default=None, max_length=4000)
+
+
+class SanitizerTestResponse(BaseModel):
+    sanitized: Any
+    parsed_as_json: bool
+    redactions_count: int

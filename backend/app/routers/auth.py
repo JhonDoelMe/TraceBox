@@ -1,19 +1,22 @@
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
 from app.deps import extract_jwt_from_request, get_current_user, require_admin
-from app.models import User
+from app.models import ApiKey, AuditLog, Issue, Project, User
 from app.schemas import (
+    AuditLogItem,
     ChangePasswordRequest,
     LoginRequest,
     LoginResponse,
+    ProfileSummaryResponse,
     UserCreateRequest,
     UserResponse,
     UserUpdateRequest,
@@ -59,6 +62,9 @@ async def login(
         )
 
     await clear_login_failures(db, client_ip, username)
+    user.last_login_at = datetime.now(timezone.utc)
+    user.last_login_ip = client_ip[:64]
+    await db.commit()
     expires_hours = 24 * 30 if body.remember_me else 24 * 7
     token = create_access_token(
         user_id=user.id,
@@ -114,6 +120,110 @@ async def logout(
 @router.get("/auth/me", response_model=UserResponse)
 async def me(user: User = Depends(get_current_user)) -> UserResponse:
     return UserResponse.model_validate(user)
+
+
+@router.get("/auth/profile", response_model=ProfileSummaryResponse)
+async def profile_summary(
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProfileSummaryResponse:
+    settings = get_settings()
+    token = extract_jwt_from_request(request)
+    payload = decode_access_token(token, settings.secret_key) if token else None
+    jti = str(payload.get("jti") or "") if payload else ""
+    iat_ts = payload.get("iat") if payload else None
+    exp_ts = payload.get("exp") if payload else None
+
+    projects_count = (await db.execute(select(func.count(Project.id)))).scalar_one()
+    active_keys_count = (
+        await db.execute(select(func.count(ApiKey.id)).where(ApiKey.is_active.is_(True)))
+    ).scalar_one()
+    unresolved_count = (
+        await db.execute(select(func.count(Issue.id)).where(Issue.status == "unresolved"))
+    ).scalar_one()
+
+    audit_rows = (
+        await db.execute(
+            select(AuditLog)
+            .where(AuditLog.actor_id == user.id)
+            .order_by(desc(AuditLog.created_at), desc(AuditLog.id))
+            .limit(10)
+        )
+    ).scalars().all()
+
+    recent_items: list[AuditLogItem] = []
+    for row in audit_rows:
+        parsed_details = None
+        if row.details_json:
+            try:
+                parsed_details = json.loads(row.details_json)
+            except Exception:
+                parsed_details = None
+        recent_items.append(
+            AuditLogItem(
+                id=row.id,
+                actor_username=row.actor_username,
+                action=row.action,
+                entity_type=row.entity_type,
+                entity_id=row.entity_id,
+                details=parsed_details,
+                ip_address=row.ip_address,
+                created_at=row.created_at,
+            )
+        )
+
+    return ProfileSummaryResponse(
+        id=user.id,
+        username=user.username,
+        role=user.role,
+        is_active=user.is_active,
+        created_at=user.created_at,
+        last_login_at=user.last_login_at,
+        last_login_ip=user.last_login_ip,
+        session_ip=resolve_client_ip(request, settings.trusted_proxies),
+        session_user_agent=(request.headers.get("user-agent") or "")[:200] or None,
+        session_jti_prefix=jti[:12] if jti else None,
+        session_issued_at=datetime.fromtimestamp(int(iat_ts), tz=timezone.utc) if iat_ts else None,
+        session_expires_at=datetime.fromtimestamp(int(exp_ts), tz=timezone.utc) if exp_ts else None,
+        projects_count=projects_count,
+        active_keys_count=active_keys_count,
+        unresolved_issues_count=unresolved_count,
+        recent_activity=recent_items,
+    )
+
+
+@router.post("/auth/logout-all", status_code=status.HTTP_204_NO_CONTENT)
+async def logout_all_sessions(
+    request: Request,
+    response: Response,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    settings = get_settings()
+    now_dt = datetime.now(timezone.utc)
+    # Advance tokens_valid_after by 1 second so all previously issued tokens (including same-second) are rejected
+    user.tokens_valid_after = datetime.fromtimestamp(int(now_dt.timestamp()) + 1, tz=timezone.utc)
+    token = extract_jwt_from_request(request)
+    if token:
+        payload = decode_access_token(token, settings.secret_key)
+        if payload and payload.get("jti"):
+            exp_ts = payload.get("exp")
+            exp_dt = datetime.fromtimestamp(int(exp_ts), tz=timezone.utc) if exp_ts else now_dt
+            await revoke_token(db, str(payload["jti"]), exp_dt)
+    await db.commit()
+
+    await record_audit(
+        db,
+        actor=user,
+        action="USER_LOGOUT_ALL",
+        entity_type="User",
+        entity_id=user.id,
+        ip_address=resolve_client_ip(request, settings.trusted_proxies),
+    )
+    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    response.status_code = status.HTTP_204_NO_CONTENT
+    return response
 
 
 @router.post("/auth/change-password", status_code=status.HTTP_204_NO_CONTENT)

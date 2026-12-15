@@ -1,0 +1,203 @@
+/**
+ * TraceBox Node.js / Express / Fastify micro-SDK (single file, zero dependencies, Node 18+).
+ *
+ * Usage:
+ *   const tracebox = require("./tracebox-node");
+ *   tracebox.init({
+ *     url: "https://tracebox.example.com",
+ *     apiKey: "tbx_YOUR_SERVER_KEY",
+ *     environment: "production",
+ *     release: "1.0.0",
+ *   });
+ *   tracebox.installGlobalHandlers();
+ *   app.use(tracebox.expressErrorHandler());
+ */
+"use strict";
+
+const crypto = require("crypto");
+const http = require("http");
+const https = require("https");
+
+const REDACTED = "[REDACTED]";
+const SENSITIVE_KEY_RE = /(password|passwd|pwd|secret|token|authorization|cookie|api_?key|private_?key|access_?key|client_?secret|dsn)/i;
+
+const state = {
+  ingestUrl: "",
+  apiKey: "",
+  environment: "production",
+  release: null,
+  timeoutMs: 3000,
+  initialized: false,
+  user: null,
+  tags: {},
+};
+
+function scrubString(str) {
+  if (typeof str !== "string") return str;
+  return str
+    .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gi, REDACTED)
+    .replace(/\b(Bearer|Basic|Token)\s+[A-Za-z0-9\-._~+/]+=*/gi, "$1 " + REDACTED)
+    .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, REDACTED)
+    .replace(/\btbx_[A-Za-z0-9\-_]{16,}\b/g, REDACTED)
+    .replace(/\b\d{8,11}:AA[A-Za-z0-9_-]{28,}\b/g, REDACTED)
+    .replace(/\b(?:GOCSPX-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{20,})\b/g, REDACTED)
+    .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^:@/\s]{1,64}:)([^@/\s]{1,256})(@)/gi, "$1" + REDACTED + "$3")
+    .replace(/([?&](?:token|access_token|api_key|apikey|secret|password|sentry_key|sig)=)([^&#\s]+)/gi, "$1" + REDACTED);
+}
+
+function scrubValue(val, depth = 0) {
+  if (depth >= 6 || val === null || val === undefined || typeof val === "boolean" || typeof val === "number") {
+    return val;
+  }
+  if (typeof val === "string") return scrubString(val);
+  if (Array.isArray(val)) return val.slice(0, 100).map((item) => scrubValue(item, depth + 1));
+  if (typeof val === "object") {
+    const out = {};
+    for (const k of Object.keys(val).slice(0, 100)) {
+      out[k] = SENSITIVE_KEY_RE.test(k) ? REDACTED : scrubValue(val[k], depth + 1);
+    }
+    return out;
+  }
+  return scrubString(String(val));
+}
+
+function parseStack(stack) {
+  if (!stack || typeof stack !== "string") return [];
+  const frames = [];
+  for (const raw of stack.split("\n").slice(0, 40)) {
+    const line = raw.trim();
+    const m = line.match(/^at\s+(?:(.+?)\s+\()?(.+?):(\d+):(\d+)\)?$/);
+    if (m) {
+      const filename = m[2];
+      frames.push({
+        filename,
+        function: m[1] || "<anonymous>",
+        lineno: Number(m[3]),
+        colno: Number(m[4]),
+        in_app: !filename.includes("node_modules") && !filename.startsWith("node:"),
+      });
+    }
+  }
+  return frames.reverse();
+}
+
+function sendPayload(payload) {
+  if (!state.initialized || !state.ingestUrl || !state.apiKey) return;
+  try {
+    const body = Buffer.from(JSON.stringify(scrubValue(payload)), "utf8");
+    const parsed = new URL(state.ingestUrl);
+    const transport = parsed.protocol === "https:" ? https : http;
+    const req = transport.request(
+      {
+        hostname: parsed.hostname,
+        port: parsed.port || (parsed.protocol === "https:" ? 443 : 80),
+        path: parsed.pathname + parsed.search,
+        method: "POST",
+        timeout: state.timeoutMs,
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": body.length,
+          "X-API-Key": state.apiKey,
+          "User-Agent": "tracebox-node/0.7.0",
+        },
+      },
+      (res) => {
+        res.resume();
+      }
+    );
+    req.on("error", () => {});
+    req.on("timeout", () => req.destroy());
+    req.write(body);
+    req.end();
+  } catch (_) {
+    // Fail-safe: never crash host Node.js process
+  }
+}
+
+function init(options = {}) {
+  const url = String(options.url || "").trim().replace(/\/+$/, "");
+  const apiKey = String(options.apiKey || options.api_key || "").trim();
+  if (!url || !apiKey) {
+    state.initialized = false;
+    return;
+  }
+  state.ingestUrl = `${url}/api/v1/ingest`;
+  state.apiKey = apiKey;
+  state.environment = String(options.environment || process.env.NODE_ENV || "production");
+  state.release = options.release ? String(options.release) : null;
+  state.timeoutMs = Number(options.timeoutMs || 3000);
+  state.initialized = true;
+}
+
+function captureException(err, ctx = {}) {
+  if (!state.initialized) return null;
+  const error = err instanceof Error ? err : new Error(String(err));
+  const eventId = crypto.randomUUID();
+  sendPayload({
+    event_id: eventId,
+    timestamp: new Date().toISOString(),
+    level: ctx.level || "error",
+    environment: state.environment,
+    release: state.release,
+    platform: "node",
+    exception_type: error.name || "Error",
+    message: error.message || String(err),
+    stacktrace: parseStack(error.stack),
+    request: ctx.request || null,
+    user: ctx.user || state.user,
+    tags: Object.assign({}, state.tags, ctx.tags || {}),
+    extra: ctx.extra || null,
+  });
+  return eventId;
+}
+
+function captureMessage(message, ctx = {}) {
+  if (!state.initialized) return null;
+  const eventId = crypto.randomUUID();
+  sendPayload({
+    event_id: eventId,
+    timestamp: new Date().toISOString(),
+    level: ctx.level || "info",
+    environment: state.environment,
+    release: state.release,
+    platform: "node",
+    exception_type: null,
+    message: String(message),
+    request: ctx.request || null,
+    user: ctx.user || state.user,
+    tags: Object.assign({}, state.tags, ctx.tags || {}),
+    extra: ctx.extra || null,
+  });
+  return eventId;
+}
+
+function expressErrorHandler() {
+  return function traceboxExpressMiddleware(err, req, res, next) {
+    captureException(err, {
+      request: {
+        method: req.method,
+        url: req.originalUrl || req.url,
+      },
+    });
+    next(err);
+  };
+}
+
+function installGlobalHandlers() {
+  process.on("unhandledRejection", (reason) => {
+    captureException(reason, { tags: { mechanism: "unhandledRejection" } });
+  });
+  process.on("uncaughtExceptionMonitor", (err) => {
+    captureException(err, { level: "fatal", tags: { mechanism: "uncaughtException" } });
+  });
+}
+
+module.exports = {
+  init,
+  captureException,
+  captureMessage,
+  expressErrorHandler,
+  installGlobalHandlers,
+  setUser: (u) => { state.user = u || null; },
+  setTags: (t) => { state.tags = Object.assign({}, state.tags, t || {}); },
+};

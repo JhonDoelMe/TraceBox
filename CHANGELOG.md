@@ -5,6 +5,29 @@
 
 ---
 
+## [0.7.0] - 2026-12-15
+
+### Added
+- **Дворівневий Zero-Leak скраббер секретів (`backend/app/services/sanitizer.py` + усі 4 клієнтські SDK):**
+  - Серверний скраббер маскує на `[REDACTED]` JWT-токени, `Bearer`/`Basic`/`Token`, паролі в URL (`postgresql://user:PASS@host`, `redis://...`), чутливі query-параметри (`?token=`, `?api_key=`, `?sentry_key=`), ключі Telegram/Google/Firebase/GitHub/GitLab/AWS/OpenAI/Stripe/Slack, приватні PEM-ключі, інлайн-пари `password=...` та Luhn-валідні номери платіжних карток.
+  - Додано кастомні рядки маскування в `instance_settings` (`custom_scrub_patterns`) та адмінський інтерактивний тестер `POST /api/v1/system/test-sanitizer`.
+- **Повний комплект Zero-Dependency SDK / плагінів (`sdk/`):**
+  - Оновлено `sdk/python/tracebox.py` та `sdk/js/tracebox.js` клієнтським скраббером секретів до відправки.
+  - Додано однофайловий PHP / WordPress / Laravel SDK (`sdk/php/tracebox.php`, PHP 8.0+, 0 залежностей).
+  - Додано однофайловий Node.js / Express / Fastify SDK (`sdk/node/tracebox-node.js`, Node 18+, 0 залежностей).
+- **Публічні сторінки завантажень і документації (`backend/app/routers/public_hub.py`):**
+  - `GET /downloads` — сторінка скачування всіх SDK, `docker-compose.yml`, `nginx.conf.example` та `install.zip` із SHA-256 контрольними сумами.
+  - `GET /guides` — інтерактивний довідник підключення (Python, Browser/PWA, Node.js, PHP/WordPress, Sentry SDK, Webhooks HMAC) з автопідстановкою URL інстансу.
+  - `GET /sdk/tracebox.js` (пряме підключення з CORS `*`), `GET /downloads/file/{file_id}` (строгий allowlist без path traversal) та `GET /api/v1/downloads/catalog`.
+- **Інформативний профіль та глобальний вихід із сесій (міграція `006_v070_user_sessions`):**
+  - Поля `last_login_at`, `last_login_ip`, `tokens_valid_after` у таблиці `users`.
+  - Ендпоінти `GET /api/v1/auth/profile` (деталі сесії, `jti`, IP, User-Agent, статистика та 10 останніх дій користувача) і `POST /api/v1/auth/logout-all` (негайне відкликання всіх активних JWT користувача на всіх пристроях).
+- **Впорядковані вкладки налаштувань (`frontend/index.html`, `frontend/js/app.js`):**
+  - Розділено адміністрування на 5 чистих підвкладок: **🎨 Брендинг і Legal**, **🛡️ Безпека і Маскування** (з живим тестером скраббера), **🗄️ Сховище і Бекапи**, **👥 Користувачі**, **📜 Аудит** (із фільтром за дією).
+- **Тести (`backend/tests/test_v070_security_profile_hub.py`):** **41** автотест + перевірка round-trip Alembic `001`–`006`.
+
+---
+
 ## [0.6.0] - 2026-12-15
 
 ### Added

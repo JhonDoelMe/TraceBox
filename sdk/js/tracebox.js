@@ -105,8 +105,39 @@
     return true;
   }
 
+  const REDACTED = "[REDACTED]";
+  const SENSITIVE_KEY_RE = /(password|passwd|pwd|secret|token|authorization|cookie|api_?key|private_?key|access_?key|client_?secret|dsn)/i;
+
+  function scrubString(str) {
+    if (typeof str !== "string") return str;
+    return str
+      .replace(/\b(Bearer|Basic|Token)\s+[A-Za-z0-9\-._~+/]+=*/gi, "$1 " + REDACTED)
+      .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, REDACTED)
+      .replace(/\btbx_[A-Za-z0-9\-_]{16,}\b/g, REDACTED)
+      .replace(/\b(?:GOCSPX-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{20,})\b/g, REDACTED)
+      .replace(/([?&](?:token|access_token|api_key|apikey|secret|password|sentry_key|sig)=)([^&#\s]+)/gi, "$1" + REDACTED);
+  }
+
+  function scrubValue(val, depth) {
+    const d = depth || 0;
+    if (d >= 6 || val === null || val === undefined || typeof val === "boolean" || typeof val === "number") {
+      return val;
+    }
+    if (typeof val === "string") return scrubString(val);
+    if (Array.isArray(val)) return val.slice(0, 100).map(function (i) { return scrubValue(i, d + 1); });
+    if (typeof val === "object") {
+      const out = {};
+      Object.keys(val).slice(0, 100).forEach(function (k) {
+        out[k] = SENSITIVE_KEY_RE.test(k) ? REDACTED : scrubValue(val[k], d + 1);
+      });
+      return out;
+    }
+    return scrubString(String(val));
+  }
+
   function sendPayload(payload) {
-    const key = `${payload.exception_type || ""}:${(payload.message || "").slice(0, 120)}`;
+    const safePayload = scrubValue(payload, 0);
+    const key = `${safePayload.exception_type || ""}:${(safePayload.message || "").slice(0, 120)}`;
     if (!canSend(key)) return;
 
     try {
@@ -118,7 +149,7 @@
           "Content-Type": "application/json",
           "X-API-Key": config.apiKey,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(safePayload),
       }).catch(function () {});
     } catch (_) {
       // Fail-safe: never disrupt host UI
