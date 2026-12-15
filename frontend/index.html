@@ -26,7 +26,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/app.css?v=0.5.0" />
+  <link rel="stylesheet" href="/static/css/app.css?v=0.6.0" />
 </head>
 <body>
   <!-- PWA Install Top Banner (full-width header banner with "Пізніше") -->
@@ -272,6 +272,7 @@
           <div class="detail-actions">
             <button id="copyAiReportBtn" class="btn btn-secondary btn-sm" type="button">📋 Звіт для AI</button>
             <button id="btnResolveIssue" class="btn btn-success btn-sm" type="button">✓ Вирішити</button>
+            <button id="btnResolveInRelease" class="btn btn-secondary btn-sm" type="button" title="Закрити до релізу: старі версії не викличуть фальшиву регресію">🏷️ До релізу</button>
             <button id="btnIgnoreIssue" class="btn btn-secondary btn-sm" type="button">Ігнорувати</button>
             <button id="btnReopenIssue" class="btn btn-secondary btn-sm hidden" type="button">Перевідкрити</button>
             <button id="btnDeleteIssue" class="btn btn-danger btn-sm hidden" type="button">Видалити</button>
@@ -354,6 +355,25 @@
                 <button type="button" class="pill" data-lang="curl">cURL</button>
               </div>
               <pre id="quickstartCode" class="json-block"></pre>
+            </div>
+
+            <!-- Outbound Webhooks (HMAC + SSRF-safe) -->
+            <div id="webhooksBox" class="divider-top hidden">
+              <div class="card-header" style="margin-bottom: 8px;">
+                <h3 style="margin: 0;">🔔 Webhooks (HMAC-SHA256)</h3>
+              </div>
+              <div id="newWebhookBanner" class="secret-banner hidden"></div>
+              <div id="webhooksList" class="stack-sm" style="margin-bottom: 12px;"></div>
+              <form id="createWebhookForm" class="form-grid">
+                <input id="whName" type="text" placeholder="Назва (напр. Discord / n8n)" required />
+                <input id="whUrl" type="url" placeholder="https://hooks.example.com/..." required />
+                <input id="whSecret" type="text" placeholder="Секрет підпису (порожньо = автогенерація)" />
+                <div style="display:flex;gap:14px;flex-wrap:wrap;">
+                  <label class="checkbox-row"><input id="whEvNew" type="checkbox" checked /><span>Нова помилка</span></label>
+                  <label class="checkbox-row"><input id="whEvReg" type="checkbox" checked /><span>Регресія</span></label>
+                </div>
+                <button type="submit" class="btn btn-primary btn-sm">Додати Webhook</button>
+              </form>
             </div>
           </div>
         </div>
@@ -517,6 +537,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/app.js?v=0.5.0"></script>
+  <script src="/static/js/app.js?v=0.6.0"></script>
 </body>
 </html>

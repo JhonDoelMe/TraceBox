@@ -404,8 +404,17 @@ async def update_issue_status(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
     issue, project = row
     issue.status = body.status
-    if body.status in ("resolved", "ignored"):
+    if body.status == "resolved":
         issue.is_regression = False
+        issue.resolved_in_release = (
+            body.resolved_in_release.strip()[:64]
+            if body.resolved_in_release and body.resolved_in_release.strip()
+            else None
+        )
+    elif body.status == "ignored":
+        issue.is_regression = False
+    elif body.status == "unresolved":
+        issue.resolved_in_release = None
     await db.commit()
     await db.refresh(issue)
     return _issue_to_item(issue, project)

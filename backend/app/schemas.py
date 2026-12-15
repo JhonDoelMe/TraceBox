@@ -203,6 +203,7 @@ class IssueListItem(BaseModel):
     last_seen: datetime
     last_environment: str
     last_release: str | None
+    resolved_in_release: str | None = None
 
 
 class IssueListResponse(BaseModel):
@@ -214,6 +215,7 @@ class IssueListResponse(BaseModel):
 
 class IssueStatusUpdateRequest(BaseModel):
     status: IssueStatusType
+    resolved_in_release: str | None = Field(default=None, max_length=64)
 
 
 class EventDetail(BaseModel):
@@ -376,3 +378,40 @@ class AuditLogItem(BaseModel):
 class AuditLogListResponse(BaseModel):
     items: list[AuditLogItem]
     total: int
+
+
+class WebhookCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    url: str = Field(..., min_length=8, max_length=512)
+    secret: str | None = Field(default=None, max_length=128)
+    events: list[str] = Field(default_factory=lambda: ["new_issue", "regression"])
+
+
+class WebhookUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=80)
+    url: str | None = Field(default=None, min_length=8, max_length=512)
+    events: list[str] | None = None
+    is_active: bool | None = None
+
+
+class WebhookResponse(BaseModel):
+    id: int
+    project_id: int
+    name: str
+    url: str
+    has_secret: bool
+    events: list[str]
+    is_active: bool
+    last_status_code: int | None
+    last_triggered_at: datetime | None
+    created_at: datetime
+
+
+class WebhookCreatedResponse(WebhookResponse):
+    signing_secret: str
+
+
+class WebhookTestResponse(BaseModel):
+    ok: bool
+    status_code: int | None
+    error: str | None = None

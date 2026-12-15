@@ -11,8 +11,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import ApiKey, Event, Issue
 from app.schemas import IngestEventRequest, IngestEventResponse
 from app.services.fingerprint import build_issue_title, compute_fingerprint, derive_culprit
+from app.services.releases import should_trigger_regression
 from app.services.sanitizer import sanitize_string, sanitize_value
 from app.services.settings import get_effective_settings
+from app.services.webhooks import schedule_webhook_dispatch
 
 
 def _to_utc(dt: datetime | None) -> datetime:
@@ -58,7 +60,7 @@ async def ingest_event(
     title = sanitize_string(build_issue_title(payload), max_len=255)
     culprit = derive_culprit(payload)
 
-    issue = await _upsert_issue(
+    issue, trigger_event = await _upsert_issue(
         db=db,
         project_id=api_key.project_id,
         fingerprint=fingerprint,
@@ -113,6 +115,25 @@ async def ingest_event(
     api_key.last_used_at = now
     await db.commit()
 
+    if trigger_event:
+        schedule_webhook_dispatch(
+            api_key.project_id,
+            trigger_event,
+            {
+                "event": trigger_event,
+                "timestamp": event_ts.isoformat(),
+                "project_id": api_key.project_id,
+                "issue_id": issue.id,
+                "event_id": event.event_id,
+                "title": issue.title,
+                "culprit": issue.culprit,
+                "level": issue.level,
+                "environment": payload.environment,
+                "release": payload.release,
+                "events_count": issue.events_count,
+            },
+        )
+
     return IngestEventResponse(event_id=event.event_id, issue_id=issue.id, status="accepted")
 
 
@@ -127,7 +148,7 @@ async def _upsert_issue(
     event_ts: datetime,
     environment: str,
     release: str | None,
-) -> Issue:
+) -> tuple[Issue, str | None]:
     stmt = select(Issue).where(
         Issue.project_id == project_id,
         Issue.fingerprint == fingerprint,
@@ -151,11 +172,12 @@ async def _upsert_issue(
         db.add(issue)
         try:
             await db.flush()
-            return issue
+            return issue, "new_issue"
         except IntegrityError:
             await db.rollback()
             issue = (await db.execute(stmt)).scalar_one()
 
+    trigger_event: str | None = None
     issue.events_count += 1
     if event_ts >= _to_utc(issue.last_seen):
         issue.last_seen = event_ts
@@ -163,7 +185,13 @@ async def _upsert_issue(
         if release:
             issue.last_release = release
     if issue.status == "resolved":
-        issue.status = "unresolved"
-        issue.is_regression = True
+        if should_trigger_regression(
+            resolved_in_release=issue.resolved_in_release,
+            incoming_release=release,
+        ):
+            issue.status = "unresolved"
+            issue.is_regression = True
+            issue.resolved_in_release = None
+            trigger_event = "regression"
     await db.flush()
-    return issue
+    return issue, trigger_event

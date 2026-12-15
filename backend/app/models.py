@@ -48,6 +48,9 @@ class Project(Base):
     issues: Mapped[list[Issue]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
+    webhooks: Mapped[list[ProjectWebhook]] = relationship(
+        back_populates="project", cascade="all, delete-orphan"
+    )
 
 
 class ApiKey(Base):
@@ -94,6 +97,7 @@ class Issue(Base):
     last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
     last_environment: Mapped[str] = mapped_column(String(64), nullable=False, default="production")
     last_release: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    resolved_in_release: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
     project: Mapped[Project] = relationship(back_populates="issues")
     events: Mapped[list[Event]] = relationship(
@@ -197,3 +201,22 @@ class AuditLog(Base):
     details_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     ip_address: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
+
+
+class ProjectWebhook(Base):
+    __tablename__ = "project_webhooks"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    project_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    name: Mapped[str] = mapped_column(String(80), nullable=False)
+    url: Mapped[str] = mapped_column(String(512), nullable=False)
+    secret_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    events_csv: Mapped[str] = mapped_column(String(128), nullable=False, default="new_issue,regression")
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_triggered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    project: Mapped[Project] = relationship(back_populates="webhooks")

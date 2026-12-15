@@ -24,6 +24,7 @@ from app.routers import (
     settings as settings_router,
     setup,
     system,
+    webhooks as webhooks_router,
 )
 from app.services.bootstrap import ensure_initial_admin
 from app.services.redis_store import close_redis, init_redis
@@ -153,6 +154,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(setup.router)
     app.include_router(auth.router)
     app.include_router(projects.router)
+    app.include_router(webhooks_router.router)
     app.include_router(issues.router)
     app.include_router(settings_router.router)
     app.include_router(system.router)

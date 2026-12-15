@@ -12,6 +12,7 @@ htmlcov/
 
 # Data & runtime
 data/
+dist/
 *.db
 *.db-wal
 *.db-shm

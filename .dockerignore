@@ -8,6 +8,7 @@ backend/__pycache__
 **/__pycache__
 **/*.pyc
 data/
+dist/
 *.db
 *.db-wal
 *.db-shm

@@ -518,12 +518,15 @@
       $("keysList").innerHTML = '<p class="muted">Керування ключами доступне лише адміністратору.</p>';
       $("createKeyBox").classList.add("hidden");
       $("quickstartBox").classList.add("hidden");
+      $("webhooksBox").classList.add("hidden");
       return;
     }
 
     $("createKeyBox").classList.remove("hidden");
     $("quickstartBox").classList.remove("hidden");
+    $("webhooksBox").classList.remove("hidden");
     renderQuickstart();
+    loadProjectWebhooks(projectId);
 
     const keys = await api(`/api/v1/projects/${projectId}/keys`);
     const container = $("keysList");
@@ -681,6 +684,72 @@
         });
         showToast("Ключ видалено");
         loadProjectKeys(projectId);
+      });
+    });
+  }
+
+  async function loadProjectWebhooks(projectId) {
+    $("newWebhookBanner").classList.add("hidden");
+    const hooks = await api(`/api/v1/projects/${projectId}/webhooks`);
+    const container = $("webhooksList");
+    if (!hooks.length) {
+      container.innerHTML = '<p class="muted">Webhooks ще не налаштовані.</p>';
+      return;
+    }
+    container.innerHTML = hooks
+      .map(
+        (h) => `
+        <div class="list-item">
+          <div style="flex:1;min-width:0;">
+            <div>
+              <strong>${escapeHtml(h.name)}</strong>
+              <span class="badge ${h.is_active ? "badge-resolved" : ""}">${h.is_active ? "активний" : "вимкнено"}</span>
+              ${h.last_status_code ? `<span class="badge">HTTP ${h.last_status_code}</span>` : ""}
+            </div>
+            <div class="muted mono">${escapeHtml(h.url)}</div>
+            <div class="muted">Події: ${escapeHtml(h.events.join(", "))}${h.last_triggered_at ? ` · ${formatTimeAgo(h.last_triggered_at)}` : ""}</div>
+          </div>
+          <div class="key-actions">
+            <button type="button" class="btn btn-secondary btn-sm" data-wh-test="${h.id}">🧪 Тест</button>
+            <button type="button" class="btn btn-ghost btn-sm" data-wh-toggle="${h.id}" data-wh-active="${h.is_active ? "1" : "0"}">${h.is_active ? "Вимкнути" : "Увімкнути"}</button>
+            <button type="button" class="btn btn-danger btn-sm" data-wh-del="${h.id}">Видалити</button>
+          </div>
+        </div>`
+      )
+      .join("");
+
+    container.querySelectorAll("[data-wh-test]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        try {
+          const res = await api(`/api/v1/projects/${projectId}/webhooks/${btn.dataset.whTest}/test`, {
+            method: "POST",
+          });
+          showToast(res.ok ? `Webhook OK (HTTP ${res.status_code})` : `Помилка: ${res.error || res.status_code}`);
+          loadProjectWebhooks(projectId);
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-wh-toggle]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nextActive = btn.dataset.whActive !== "1";
+        await api(`/api/v1/projects/${projectId}/webhooks/${btn.dataset.whToggle}`, {
+          method: "PATCH",
+          body: JSON.stringify({ is_active: nextActive }),
+        });
+        showToast(nextActive ? "Webhook увімкнено" : "Webhook вимкнено");
+        loadProjectWebhooks(projectId);
+      });
+    });
+
+    container.querySelectorAll("[data-wh-del]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("Видалити цей Webhook?")) return;
+        await api(`/api/v1/projects/${projectId}/webhooks/${btn.dataset.whDel}`, { method: "DELETE" });
+        showToast("Webhook видалено");
+        loadProjectWebhooks(projectId);
       });
     });
   }
@@ -914,6 +983,7 @@
     const ev = state.currentEventDetail;
 
     $("btnResolveIssue").classList.toggle("hidden", issue.status === "resolved");
+    $("btnResolveInRelease").classList.toggle("hidden", issue.status === "resolved");
     $("btnIgnoreIssue").classList.toggle("hidden", issue.status === "ignored");
     $("btnReopenIssue").classList.toggle("hidden", issue.status === "unresolved");
 
@@ -972,7 +1042,7 @@
         <h2>${escapeHtml(issue.title)}</h2>
         <div class="issue-meta">
           <span class="badge badge-${escapeHtml(issue.level)}">${escapeHtml(issue.level)}</span>
-          <span class="badge ${issue.status === "resolved" ? "badge-resolved" : ""}">${escapeHtml(issue.status)}</span>
+          <span class="badge ${issue.status === "resolved" ? "badge-resolved" : ""}">${escapeHtml(issue.status)}${issue.resolved_in_release ? ` ≤ ${escapeHtml(issue.resolved_in_release)}` : ""}</span>
           ${issue.is_regression ? '<span class="badge badge-regression">REGRESSION</span>' : ""}
           <span class="badge">${escapeHtml(issue.project_name)}</span>
           <span>Усього подій: <strong>${issue.events_count}</strong> (у БД: ${total_stored_events})</span>
@@ -1275,19 +1345,35 @@
       loadIssues();
     });
 
-    async function setIssueStatus(newStatus) {
+    async function setIssueStatus(newStatus, resolvedInRelease = null) {
       const id = state.currentIssueDetail.issue.id;
+      const body = { status: newStatus };
+      if (resolvedInRelease) body.resolved_in_release = resolvedInRelease;
       const updated = await api(`/api/v1/issues/${id}`, {
         method: "PATCH",
-        body: JSON.stringify({ status: newStatus }),
+        body: JSON.stringify(body),
       });
       state.currentIssueDetail.issue = updated;
       renderIssueDetail();
       loadProjects();
-      showToast(`Статус змінено на: ${newStatus}`);
+      showToast(
+        resolvedInRelease
+          ? `Вирішено до релізу ${resolvedInRelease} (старі версії ігноруються)`
+          : `Статус змінено на: ${newStatus}`
+      );
     }
 
     $("btnResolveIssue").addEventListener("click", () => setIssueStatus("resolved"));
+    $("btnResolveInRelease").addEventListener("click", () => {
+      const defRel = state.currentIssueDetail?.issue?.last_release || "";
+      const rel = prompt(
+        "Вкажіть версію релізу, в якій виправлено помилку (події зі старіших або цієї версії не відкриватимуть регресію):",
+        defRel
+      );
+      if (rel && rel.trim()) {
+        setIssueStatus("resolved", rel.trim());
+      }
+    });
     $("btnIgnoreIssue").addEventListener("click", () => setIssueStatus("ignored"));
     $("btnReopenIssue").addEventListener("click", () => setIssueStatus("unresolved"));
 
@@ -1411,6 +1497,39 @@
 
     $("copySnippetBtn").addEventListener("click", () => {
       copyText($("quickstartCode").textContent || "", "Код інтеграції скопійовано");
+    });
+
+    $("createWebhookForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      if (!state.selectedProjectId) return;
+      const events = [];
+      if ($("whEvNew").checked) events.push("new_issue");
+      if ($("whEvReg").checked) events.push("regression");
+      try {
+        const created = await api(`/api/v1/projects/${state.selectedProjectId}/webhooks`, {
+          method: "POST",
+          body: JSON.stringify({
+            name: $("whName").value.trim(),
+            url: $("whUrl").value.trim(),
+            secret: $("whSecret").value.trim() || null,
+            events,
+          }),
+        });
+        $("whName").value = "";
+        $("whUrl").value = "";
+        $("whSecret").value = "";
+        await loadProjectWebhooks(state.selectedProjectId);
+        const banner = $("newWebhookBanner");
+        banner.innerHTML = `
+          <strong>Webhook створено! Секрет підпису (X-TraceBox-Signature, збережіть зараз):</strong>
+          <code class="secret-code">${escapeHtml(created.signing_secret)}</code>
+          <button type="button" id="copyWhSecretBtn" class="btn btn-primary btn-sm">📋 Скопіювати секрет</button>
+        `;
+        banner.classList.remove("hidden");
+        $("copyWhSecretBtn").addEventListener("click", () => copyText(created.signing_secret, "Секрет підпису скопійовано"));
+      } catch (err) {
+        showToast(err.message);
+      }
     });
 
     $("instanceSettingsForm").addEventListener("submit", async (e) => {

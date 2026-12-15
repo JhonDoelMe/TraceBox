@@ -1,10 +1,10 @@
-const CACHE_NAME = "tracebox-v0.5.0";
+const CACHE_NAME = "tracebox-v0.6.0";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
   "/favicon.svg",
-  "/static/css/app.css?v=0.5.0",
-  "/static/js/app.js?v=0.5.0",
+  "/static/css/app.css?v=0.6.0",
+  "/static/js/app.js?v=0.6.0",
   "/static/icons/logo.svg",
   "/static/icons/icon-192.png",
   "/static/icons/icon-512.png"
