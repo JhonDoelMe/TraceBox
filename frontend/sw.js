@@ -1,10 +1,10 @@
-const CACHE_NAME = "tracebox-v0.7.0";
+const CACHE_NAME = "tracebox-v0.8.0";
 const SHELL_ASSETS = [
   "/",
   "/manifest.json",
   "/favicon.svg",
-  "/static/css/app.css?v=0.7.0",
-  "/static/js/app.js?v=0.7.0",
+  "/static/css/app.css?v=0.8.0",
+  "/static/js/app.js?v=0.8.0",
   "/static/icons/logo.svg",
   "/static/icons/icon-192.png",
   "/static/icons/icon-512.png"
@@ -31,18 +31,71 @@ self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET") return;
   const url = new URL(req.url);
-  if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith("/api/") || url.pathname.startsWith("/health/")) return;
-
+  if (
+    url.pathname.startsWith("/api/") ||
+    url.pathname.startsWith("/health/") ||
+    url.pathname.startsWith("/downloads") ||
+    url.pathname.startsWith("/guides") ||
+    url.pathname.startsWith("/sdk/")
+  ) {
+    return;
+  }
   event.respondWith(
     fetch(req)
-      .then((resp) => {
-        if (resp && resp.ok && resp.type === "basic") {
-          const clone = resp.clone();
+      .then((res) => {
+        if (res && res.status === 200 && url.origin === self.location.origin) {
+          const clone = res.clone();
           caches.open(CACHE_NAME).then((c) => c.put(req, clone)).catch(() => {});
         }
-        return resp;
+        return res;
       })
       .catch(() => caches.match(req))
+  );
+});
+
+/* Web Push Notifications (VAPID) */
+self.addEventListener("push", (event) => {
+  let data = { title: "TraceBox", body: "Нова подія в системі", url: "/", tag: "tracebox" };
+  try {
+    if (event.data) {
+      const parsed = event.data.json();
+      data = Object.assign(data, parsed || {});
+    }
+  } catch (_) {
+    try {
+      data.body = event.data.text();
+    } catch (_) {}
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(data.title || "TraceBox", {
+      body: data.body || "",
+      icon: "/static/icons/icon-192.png",
+      badge: "/static/icons/icon-192.png",
+      tag: data.tag || "tracebox",
+      renotify: true,
+      data: { url: data.url || "/" },
+    })
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = (event.notification.data && event.notification.data.url) || "/";
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientsList) => {
+      for (const client of clientsList) {
+        if ("focus" in client) {
+          client.focus();
+          if ("navigate" in client) {
+            client.navigate(targetUrl).catch(() => {});
+          }
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+    })
   );
 });

@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import ApiKey, Event, Issue
 from app.schemas import IngestEventRequest, IngestEventResponse
 from app.services.fingerprint import build_issue_title, compute_fingerprint, derive_culprit
+from app.services.notifications import notify_issue_event
 from app.services.releases import should_trigger_regression
 from app.services.sanitizer import sanitize_string, sanitize_value
 from app.services.settings import get_effective_settings
@@ -116,6 +117,16 @@ async def ingest_event(
     await db.commit()
 
     if trigger_event:
+        await notify_issue_event(
+            db,
+            project_id=api_key.project_id,
+            issue_id=issue.id,
+            event_type=trigger_event,
+            level=issue.level,
+            issue_title=issue.title,
+            environment=payload.environment,
+            release=payload.release,
+        )
         schedule_webhook_dispatch(
             api_key.project_id,
             trigger_event,

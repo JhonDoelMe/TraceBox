@@ -1,4 +1,4 @@
-# Довідник REST API TraceBox (`v0.7.0`)
+# Довідник REST API TraceBox (`v0.8.0`)
 
 Базовий префікс більшості ендпоінтів: `/api/v1`.  
 Інтерактивна OpenAPI-документація доступна за адресами `/docs` та `/openapi.json` у режимі `APP_ENV=development` (у `production` за замовчуванням вимкнена для зменшення поверхні атаки).
@@ -151,3 +151,20 @@
 | `GET` | `/api/v1/system/backup` | `admin` | WAL-безпечне вивантаження резервної копії SQLite у `.zip` (з файлом `SHA256SUMS.txt`). |
 | `GET` | `/api/v1/system/audit` | `admin` | Пагінований перегляд журналу аудиту `audit_logs` із фільтром за дією. |
 | `POST` | `/api/v1/system/test-sanitizer` | `admin` | Інтерактивна перевірка Zero-Leak скраббера на тестовому тексті чи JSON (повертає замаскований результат і лічильник `[REDACTED]`). |
+
+---
+
+## 9. Сповіщення (`🔔` + Web Push VAPID) та PDF-звіти (`v0.8.0`)
+
+| Метод | Шлях | Роль | Опис |
+|---|---|---|---|
+| `GET` | `/api/v1/notifications` | Будь-яка | Список сповіщень поточного користувача + `unread_count`. |
+| `POST` | `/api/v1/notifications/{id}/read` | Будь-яка | Позначити сповіщення прочитаним. |
+| `POST` | `/api/v1/notifications/read-all` | Будь-яка | Позначити всі сповіщення прочитаними. |
+| `DELETE` | `/api/v1/notifications/clear` | Будь-яка | Очистити історію сповіщень користувача. |
+| `GET` | `/api/v1/notifications/vapid-public-key` | Будь-яка | Публічний VAPID-ключ для підписки браузера/PWA (автогенерується в БД). |
+| `POST` | `/api/v1/notifications/subscribe` | Будь-яка | Реєстрація HTTPS Push-підписки пристрою (`endpoint`, `p256dh`, `auth`). |
+| `POST` | `/api/v1/notifications/unsubscribe` | Будь-яка | Видалення Push-підписки пристрою. |
+| `POST` | `/api/v1/notifications/test-push` | Будь-яка | Тестове сповіщення одночасно в Центр сповіщень і на підписані Web Push пристрої. |
+| `GET` | `/api/v1/reports/summary` | Будь-яка | JSON-прев'ю KPI та Issues за фільтрами (`project_id`, `days`/`date_from`/`date_to`, `status`, `level`). |
+| `GET` | `/api/v1/reports/export-pdf` | Будь-яка | Завантаження структурованого A4 PDF-звіту (`application/pdf` + `X-Report-SHA256`). |

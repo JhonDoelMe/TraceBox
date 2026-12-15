@@ -7,8 +7,11 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# Create non-root user (UID/GID 10001)
-RUN groupadd --gid 10001 appuser \
+# Create non-root user (UID/GID 10001) and install DejaVu fonts for Cyrillic PDF reports
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fonts-dejavu-core \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --gid 10001 appuser \
     && useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --create-home appuser
 
 # Install dependencies first for layer caching

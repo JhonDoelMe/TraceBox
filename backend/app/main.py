@@ -19,8 +19,10 @@ from app.routers import (
     ingest,
     issues,
     legal,
+    notifications as notifications_router,
     projects,
     public_hub,
+    reports as reports_router,
     sentry as sentry_router,
     settings as settings_router,
     setup,
@@ -157,6 +159,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(projects.router)
     app.include_router(webhooks_router.router)
     app.include_router(issues.router)
+    app.include_router(notifications_router.router)
+    app.include_router(reports_router.router)
     app.include_router(settings_router.router)
     app.include_router(system.router)
     app.include_router(legal.router)

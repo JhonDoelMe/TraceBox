@@ -5,6 +5,21 @@
 
 ---
 
+## [0.8.0] - 2026-12-15
+
+### Added
+- **Система сповіщень про помилки — Центр сповіщень (`🔔`) + Web Push VAPID (міграція `007_v080_notifications_push`):**
+  - Таблиці `notifications` та `push_subscriptions`, автогенерація ECDSA P-256 VAPID-ключів із шифруванням приватного ключа (`Fernet`) у `instance_settings` (Zero-`.env`).
+  - API: `GET /api/v1/notifications`, `POST /{id}/read`, `POST /read-all`, `DELETE /clear`, `GET /vapid-public-key`, `POST /subscribe`, `POST /unsubscribe`, `POST /test-push`.
+  - Автоматична відправка при `new_issue` та `regression` з урахуванням правил у новій підвкладці **Налаштування → 🔔 Сповіщення** (`notify_enabled`, `notify_new_issue`, `notify_regression`, `notify_min_level`, `notify_cooldown_seconds`).
+  - Оновлено `frontend/sw.js` (`tracebox-v0.8.0`): обробка `push` та `notificationclick` із переходом напряму на `/#issue-{id}`; дзвіночок `🔔` із бейджем непрочитаних у шапці та перемикач Web Push у шторці й у профілі.
+- **Пункт меню «📄 Звіти» — аналітичні звіти виключно у PDF (`backend/app/services/reports.py`, `backend/app/routers/reports.py`):**
+  - Конструктор із фільтрами (проєкт, період 24 год / 7 / 30 / 90 днів або довільні дати, статус, рівень) і живим KPI-прев'ю (`GET /api/v1/reports/summary`).
+  - Генерація багатосторінкового A4 PDF (`GET /api/v1/reports/export-pdf`, `fpdf2` + `DejaVuSans` для 100% кирилиці, KPI, розподіл за рівнями/проєктами/середовищами/релізами, таблиця Issues + нотатки, `X-Report-SHA256`).
+- **Тести (`backend/tests/test_v080_notifications_reports.py`):** **44** автотести + перевірка round-trip Alembic `001`–`007`.
+
+---
+
 ## [0.7.0] - 2026-12-15
 
 ### Added

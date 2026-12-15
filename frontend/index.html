@@ -26,7 +26,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/app.css?v=0.7.0" />
+  <link rel="stylesheet" href="/static/css/app.css?v=0.8.0" />
 </head>
 <body>
   <!-- PWA Install Top Banner (full-width header banner with "Пізніше") -->
@@ -54,7 +54,7 @@
           <img src="/static/icons/logo.svg" alt="TraceBox" width="48" height="48" />
           <div>
             <h1>Початкове налаштування</h1>
-            <p class="muted">Zero-.env майстер · <span class="js-app-version">v0.7.0</span></p>
+            <p class="muted">Zero-.env майстер · <span class="js-app-version">v0.8.0</span></p>
           </div>
         </div>
         <p class="muted" style="margin-bottom: 14px;">Створіть першого адміністратора та задайте параметри інстансу. Після завершення майстер автоматично вимкнеться.</p>
@@ -94,7 +94,7 @@
           <img src="/static/icons/logo.svg" alt="TraceBox" width="48" height="48" />
           <div>
             <h1 class="js-brand-name">TraceBox</h1>
-            <p class="muted">Self-hosted error tracker · <span class="js-app-version">v0.7.0</span></p>
+            <p class="muted">Self-hosted error tracker · <span class="js-app-version">v0.8.0</span></p>
           </div>
         </div>
         <form id="loginForm" class="form-stack">
@@ -140,7 +140,7 @@
       <div class="drawer-brand">
         <img src="/static/icons/logo.svg" alt="TraceBox" width="28" height="28" />
         <strong class="js-brand-name">TraceBox</strong>
-        <span class="version-chip js-app-version">v0.7.0</span>
+        <span class="version-chip js-app-version">v0.8.0</span>
       </div>
       <button id="drawerCloseBtn" class="icon-btn" type="button" aria-label="Закрити меню">✕</button>
     </div>
@@ -151,6 +151,7 @@
     <nav class="drawer-nav">
       <button class="drawer-item active" data-tab="issues">🐞 Помилки</button>
       <button class="drawer-item" data-tab="projects">🔑 Проєкти та ключі</button>
+      <button class="drawer-item" data-tab="reports">📄 Звіти (PDF)</button>
       <button class="drawer-item js-admin-only hidden" data-tab="settings">⚙️ Налаштування</button>
       <button class="drawer-item" data-tab="profile">👤 Профіль</button>
       <a class="drawer-item" href="/downloads">📦 Плагіни та Завантаження</a>
@@ -178,13 +179,14 @@
           <a href="#issues" class="brand-link" id="brandHomeLink">
             <img src="/static/icons/logo.svg" alt="TraceBox" width="28" height="28" />
             <span class="brand-name js-brand-name">TraceBox</span>
-            <span class="version-chip js-app-version">v0.7.0</span>
+            <span class="version-chip js-app-version">v0.8.0</span>
           </a>
         </div>
 
         <nav class="nav-tabs desktop-only" aria-label="Основна навігація">
           <button class="nav-tab active" data-tab="issues">Помилки</button>
           <button class="nav-tab" data-tab="projects">Проєкти та ключі</button>
+          <button class="nav-tab" data-tab="reports">Звіти</button>
           <button class="nav-tab js-admin-only hidden" data-tab="settings">Налаштування</button>
           <button class="nav-tab" data-tab="profile">Профіль</button>
           <a class="nav-tab" href="/downloads" style="text-decoration:none;">📦 Плагіни</a>
@@ -192,12 +194,37 @@
         </nav>
 
         <div class="header-right">
+          <button id="notifBellBtn" class="btn btn-ghost btn-sm bell-btn" type="button" title="Центр сповіщень">
+            🔔
+            <span id="notifBadge" class="bell-badge hidden">0</span>
+          </button>
           <span id="currentUserBadge" class="user-pill desktop-only"></span>
           <button id="themeToggleBtn" class="btn btn-ghost btn-sm" type="button" title="Змінити тему">🌓</button>
           <button id="logoutBtn" class="btn btn-ghost btn-sm desktop-only" type="button">Вийти</button>
         </div>
       </div>
     </header>
+
+    <!-- Notification Center Dropdown Panel -->
+    <aside id="notifPanel" class="notif-panel hidden" aria-label="Центр сповіщень">
+      <div class="notif-panel-head">
+        <strong>🔔 Сповіщення</strong>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="notifMarkAllBtn" class="btn btn-ghost btn-sm" type="button">✓ Прочитано</button>
+          <button id="notifCloseBtn" class="icon-btn" type="button" aria-label="Закрити">✕</button>
+        </div>
+      </div>
+      <div id="notifList" class="notif-panel-body">
+        <p class="muted" style="margin:8px;">Сповіщень поки немає.</p>
+      </div>
+      <div class="notif-panel-foot">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button id="notifPushToggleBtn" class="btn btn-secondary btn-sm" type="button">📲 Увімкнути Push</button>
+          <button id="notifTestPushBtn" class="btn btn-ghost btn-sm" type="button">🧪 Тест</button>
+        </div>
+        <button id="notifClearBtn" class="btn btn-ghost btn-sm" type="button">🗑️ Очистити</button>
+      </div>
+    </aside>
 
     <main class="container main-grow">
       <!-- Issues List View -->
@@ -391,12 +418,73 @@
         </div>
       </section>
 
-      <!-- Organized Admin Settings & System Console (5 Clean Sub-Tabs) -->
+      <!-- PDF Reports View (Exclusively PDF) -->
+      <section id="tabReports" class="tab-panel hidden">
+        <div class="card" style="margin-bottom: 14px;">
+          <div class="card-header">
+            <h2>📄 Звіти по помилках (PDF)</h2>
+            <button id="downloadReportPdfBtn" class="btn btn-primary btn-sm" type="button">📥 Завантажити PDF-звіт</button>
+          </div>
+          <p class="muted" style="margin-bottom: 12px;">Оберіть проєкт, період і фільтри — перегляньте зведення на екрані або завантажте готовий структурований A4 PDF-звіт.</p>
+          <div class="toolbar" style="margin-bottom: 0;">
+            <div class="toolbar-selects" style="flex-wrap:wrap;">
+              <select id="repProject" class="input-sm">
+                <option value="">Усі проєкти</option>
+              </select>
+              <select id="repDays" class="input-sm">
+                <option value="1">За 24 години</option>
+                <option value="7" selected>За 7 днів</option>
+                <option value="30">За 30 днів</option>
+                <option value="90">За 90 днів</option>
+              </select>
+              <select id="repStatus" class="input-sm">
+                <option value="all">Статус: усі</option>
+                <option value="unresolved">Тільки відкриті</option>
+                <option value="resolved">Тільки вирішені</option>
+                <option value="regressions">Тільки регресії</option>
+              </select>
+              <select id="repLevel" class="input-sm">
+                <option value="">Рівень: усі</option>
+                <option value="fatal">fatal</option>
+                <option value="error">error</option>
+                <option value="warning">warning</option>
+                <option value="info">info</option>
+              </select>
+            </div>
+            <div class="toolbar-search-row" style="flex-wrap:wrap;">
+              <input id="repDateFrom" class="input-sm" type="date" title="Дата від (необов'язково)" />
+              <input id="repDateTo" class="input-sm" type="date" title="Дата до (необов'язково)" />
+              <button id="refreshReportBtn" class="btn btn-secondary btn-sm" type="button">↻ Сформувати прев'ю</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="reportKpiGrid">
+          <div class="kpi-card"><div class="kpi-label">Всього Issues</div><div class="kpi-value" id="repKpiTotal">—</div></div>
+          <div class="kpi-card"><div class="kpi-label">Відкриті</div><div class="kpi-value kpi-danger" id="repKpiUnresolved">—</div></div>
+          <div class="kpi-card"><div class="kpi-label">Вирішені</div><div class="kpi-value" id="repKpiResolved">—</div></div>
+          <div class="kpi-card"><div class="kpi-label">Регресії</div><div class="kpi-value kpi-warn" id="repKpiRegressions">—</div></div>
+          <div class="kpi-card"><div class="kpi-label">Події за період</div><div class="kpi-value kpi-accent" id="repKpiEvents">—</div></div>
+        </div>
+
+        <div class="card" style="margin-top: 14px;">
+          <div class="card-header">
+            <h2 id="repPreviewTitle">Попередній перегляд Issues у звіті</h2>
+          </div>
+          <div id="repBreakdowns" class="muted" style="margin-bottom: 12px;"></div>
+          <div id="repIssuesPreview" class="stack-sm">
+            <p class="muted">Оберіть параметри та натисніть «Сформувати прев'ю».</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Organized Admin Settings & System Console (6 Clean Sub-Tabs) -->
       <section id="tabSettings" class="tab-panel hidden">
         <div class="card" style="margin-bottom: 14px; padding: 12px 16px;">
           <div class="status-pills" id="settingsSubTabs" style="flex-wrap: wrap;">
             <button type="button" class="pill active" data-subtab="branding">🎨 Брендинг і Legal</button>
             <button type="button" class="pill" data-subtab="security">🛡️ Безпека і Маскування</button>
+            <button type="button" class="pill" data-subtab="notifications">🔔 Сповіщення</button>
             <button type="button" class="pill" data-subtab="storage">🗄️ Сховище і Бекапи</button>
             <button type="button" class="pill" data-subtab="users">👥 Користувачі</button>
             <button type="button" class="pill" data-subtab="audit">📜 Аудит</button>
@@ -494,6 +582,46 @@
             </div>
           </div>
 
+          <!-- Sub-tab 2b: Notifications & Web Push Rules -->
+          <div id="subtab-notifications" class="settings-subpanel hidden card" style="max-width: 780px; margin: 0 auto;">
+            <div class="card-header">
+              <h2>🔔 Правила сповіщень (Центр сповіщень + Web Push VAPID)</h2>
+            </div>
+            <p class="muted" style="margin-bottom: 14px;">VAPID-ключі для браузерних та PWA Web Push генеруються автоматично і зберігаються зашифрованими в БД (Zero-`.env`).</p>
+            <div class="form-stack">
+              <label class="checkbox-row">
+                <input id="setNotifyEnabled" type="checkbox" checked />
+                <span>Увімкнути систему сповіщень про помилки</span>
+              </label>
+              <label class="checkbox-row">
+                <input id="setNotifyNewIssue" type="checkbox" checked />
+                <span>Сповіщати про кожну нову унікальну помилку (new_issue)</span>
+              </label>
+              <label class="checkbox-row">
+                <input id="setNotifyRegression" type="checkbox" checked />
+                <span>Сповіщати про регресії (повернення вирішеної помилки)</span>
+              </label>
+              <div class="two-col-compact">
+                <label class="field">
+                  <span>Мінімальний рівень для сповіщень</span>
+                  <select id="setNotifyMinLevel">
+                    <option value="fatal">Тільки fatal</option>
+                    <option value="error" selected>error та fatal</option>
+                    <option value="warning">warning, error, fatal</option>
+                    <option value="info">Усі рівні (включно з info)</option>
+                  </select>
+                </label>
+                <label class="field">
+                  <span>Анти-спам cooldown по Issue (секунд, 0–3600)</span>
+                  <input id="setNotifyCooldown" type="number" min="0" max="3600" value="60" required />
+                </label>
+              </div>
+              <div>
+                <button type="submit" class="btn btn-primary">💾 Зберегти правила сповіщень</button>
+              </div>
+            </div>
+          </div>
+
           <!-- Sub-tab 3: Storage, Retention & Backups -->
           <div id="subtab-storage" class="settings-subpanel hidden" style="max-width: 820px; margin: 0 auto;">
             <div class="card" style="margin-bottom: 14px;">
@@ -578,6 +706,14 @@
             </div>
             <div id="profileSummaryGrid" class="kv-grid"></div>
             <div class="divider-top">
+              <div class="muted" style="margin-bottom: 8px;">Web Push сповіщення (браузер / PWA)</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <button id="profilePushToggleBtn" type="button" class="btn btn-secondary btn-sm">📲 Увімкнути Web Push</button>
+                <button id="profileTestPushBtn" type="button" class="btn btn-ghost btn-sm">🧪 Надіслати тест</button>
+                <span id="profilePushStatus" class="muted"></span>
+              </div>
+            </div>
+            <div class="divider-top">
               <div class="muted" style="margin-bottom: 8px;">Тема оформлення</div>
               <div class="theme-segmented" id="profileThemeGroup">
                 <button type="button" class="pill" data-theme-set="auto">🌓 Авто</button>
@@ -631,7 +767,7 @@
           <span class="status-metric">
             <span class="status-pulse-dot" aria-hidden="true"></span>
             <strong class="js-brand-name">TraceBox</strong>
-            <span class="version-chip js-app-version">v0.7.0</span>
+            <span class="version-chip js-app-version">v0.8.0</span>
           </span>
           <span class="footer-dot">•</span>
           <span class="status-metric muted">Self-Hosted Error Tracker</span>
@@ -649,6 +785,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/app.js?v=0.7.0"></script>
+  <script src="/static/js/app.js?v=0.8.0"></script>
 </body>
 </html>

@@ -308,6 +308,16 @@
 
     await loadProjects();
     switchTab("issues");
+    startNotifPolling();
+    refreshPushUi();
+    handleIssueHashDeepLink();
+  }
+
+  function handleIssueHashDeepLink() {
+    const m = String(window.location.hash || "").match(/^#issue-(\d+)$/);
+    if (m) {
+      openIssueDetail(Number(m[1]));
+    }
   }
 
   async function boot() {
@@ -352,6 +362,7 @@
     $("tabIssues").classList.toggle("hidden", tabName !== "issues");
     $("issueDetailView").classList.add("hidden");
     $("tabProjects").classList.toggle("hidden", tabName !== "projects");
+    $("tabReports").classList.toggle("hidden", tabName !== "reports");
     $("tabSettings").classList.toggle("hidden", tabName !== "settings");
     $("tabProfile").classList.toggle("hidden", tabName !== "profile");
 
@@ -360,11 +371,17 @@
       loadIssues();
     }
     if (tabName === "projects") loadProjects(true);
+    if (tabName === "reports") {
+      loadProjects(false).then(() => loadReportPreview());
+    }
     if (tabName === "settings" && state.user?.role === "admin") {
       loadAdminSettings();
       loadSystemStatusOnly();
     }
-    if (tabName === "profile") loadProfileSummary();
+    if (tabName === "profile") {
+      loadProfileSummary();
+      refreshPushUi();
+    }
   }
 
   /* Admin Instance Settings */
@@ -384,6 +401,217 @@
     $("setRetentionInterval").value = String(cfg.retention_interval_hours || 6);
     if ($("setCustomScrubPatterns")) {
       $("setCustomScrubPatterns").value = cfg.custom_scrub_patterns || "";
+    }
+    if ($("setNotifyEnabled")) $("setNotifyEnabled").checked = Boolean(cfg.notify_enabled);
+    if ($("setNotifyNewIssue")) $("setNotifyNewIssue").checked = Boolean(cfg.notify_new_issue);
+    if ($("setNotifyRegression")) $("setNotifyRegression").checked = Boolean(cfg.notify_regression);
+    if ($("setNotifyMinLevel")) $("setNotifyMinLevel").value = cfg.notify_min_level || "error";
+    if ($("setNotifyCooldown")) $("setNotifyCooldown").value = String(cfg.notify_cooldown_seconds ?? 60);
+  }
+
+  /* Notification Center (Bell) + Web Push (VAPID) */
+  let notifPollTimer = null;
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = window.atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function startNotifPolling() {
+    loadNotifications(false);
+    if (notifPollTimer) clearInterval(notifPollTimer);
+    notifPollTimer = setInterval(() => {
+      if (state.user) loadNotifications(false);
+    }, 30000);
+  }
+
+  async function loadNotifications(renderList = true) {
+    try {
+      const res = await api("/api/v1/notifications?limit=30");
+      const badge = $("notifBadge");
+      if (badge) {
+        if (res.unread_count > 0) {
+          badge.textContent = res.unread_count > 99 ? "99+" : String(res.unread_count);
+          badge.classList.remove("hidden");
+        } else {
+          badge.classList.add("hidden");
+        }
+      }
+      if (!renderList) return;
+      const list = $("notifList");
+      if (!res.items.length) {
+        list.innerHTML = '<p class="muted" style="margin:8px;">Сповіщень поки немає.</p>';
+        return;
+      }
+      list.innerHTML = res.items
+        .map(
+          (n) => `
+          <div class="notif-item ${n.is_read ? "" : "unread"}" data-notif-id="${n.id}" data-issue-id="${n.issue_id || ""}">
+            <div style="font-weight:600;font-size:0.86rem;">${escapeHtml(n.title)}</div>
+            <div class="muted" style="font-size:0.82rem;margin-top:2px;">${escapeHtml(n.body)}</div>
+            <div class="muted" style="font-size:0.74rem;margin-top:4px;">${formatDateTime(n.created_at)}</div>
+          </div>`
+        )
+        .join("");
+
+      list.querySelectorAll(".notif-item").forEach((el) => {
+        el.addEventListener("click", async () => {
+          const nid = Number(el.dataset.notifId);
+          const iid = el.dataset.issueId ? Number(el.dataset.issueId) : null;
+          try {
+            await api(`/api/v1/notifications/${nid}/read`, { method: "POST" });
+          } catch (_) {}
+          $("notifPanel").classList.add("hidden");
+          loadNotifications(false);
+          if (iid) openIssueDetail(iid);
+        });
+      });
+    } catch (_) {}
+  }
+
+  async function refreshPushUi() {
+    const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+    const btns = [$("notifPushToggleBtn"), $("profilePushToggleBtn")].filter(Boolean);
+    const statusEl = $("profilePushStatus");
+    if (!supported) {
+      btns.forEach((b) => { b.textContent = "Push недоступний"; b.disabled = true; });
+      if (statusEl) statusEl.textContent = "Браузер не підтримує Web Push";
+      return;
+    }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      const active = Boolean(sub);
+      btns.forEach((b) => {
+        b.disabled = false;
+        b.textContent = active ? "🔕 Вимкнути Push" : "📲 Увімкнути Push";
+      });
+      if (statusEl) {
+        statusEl.textContent = active ? "✅ Підписано на цьому пристрої" : "Вимкнено на цьому пристрої";
+      }
+    } catch (_) {}
+  }
+
+  async function togglePushSubscription() {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
+      showToast("Ваш браузер не підтримує Web Push");
+      return;
+    }
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const existing = await reg.pushManager.getSubscription();
+      if (existing) {
+        await api("/api/v1/notifications/unsubscribe", {
+          method: "POST",
+          body: JSON.stringify({ endpoint: existing.endpoint }),
+        });
+        await existing.unsubscribe();
+        showToast("Web Push вимкнено на цьому пристрої");
+        await refreshPushUi();
+        return;
+      }
+
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        showToast("Дозвіл на сповіщення у браузері відхилено");
+        return;
+      }
+      const vapid = await api("/api/v1/notifications/vapid-public-key");
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(vapid.public_key),
+      });
+      const subJson = sub.toJSON();
+      await api("/api/v1/notifications/subscribe", {
+        method: "POST",
+        body: JSON.stringify({
+          endpoint: subJson.endpoint,
+          keys: { p256dh: subJson.keys.p256dh, auth: subJson.keys.auth },
+        }),
+      });
+      showToast("Web Push успішно увімкнено!");
+      await refreshPushUi();
+    } catch (err) {
+      showToast(err.message || "Помилка підписки Web Push");
+    }
+  }
+
+  async function sendTestPushNotification() {
+    try {
+      const res = await api("/api/v1/notifications/test-push", { method: "POST" });
+      showToast(`Тест надіслано: Центр ✓, Web Push: ${res.sent} (помилок: ${res.failed})`);
+      loadNotifications(!$("notifPanel").classList.contains("hidden"));
+    } catch (err) {
+      showToast(err.message);
+    }
+  }
+
+  /* PDF Reports Constructor & Preview */
+  function buildReportQueryString() {
+    const params = new URLSearchParams();
+    const pid = $("repProject")?.value;
+    const days = $("repDays")?.value || "7";
+    const st = $("repStatus")?.value || "all";
+    const lvl = $("repLevel")?.value;
+    const df = $("repDateFrom")?.value;
+    const dt = $("repDateTo")?.value;
+    if (pid) params.set("project_id", pid);
+    params.set("days", days);
+    if (st) params.set("status", st);
+    if (lvl) params.set("level", lvl);
+    if (df) params.set("date_from", df);
+    if (dt) params.set("date_to", dt);
+    return params.toString();
+  }
+
+  async function loadReportPreview() {
+    try {
+      const qs = buildReportQueryString();
+      const data = await api(`/api/v1/reports/summary?${qs}`);
+      $("repKpiTotal").textContent = String(data.kpi.total_issues);
+      $("repKpiUnresolved").textContent = String(data.kpi.unresolved);
+      $("repKpiResolved").textContent = String(data.kpi.resolved);
+      $("repKpiRegressions").textContent = String(data.kpi.regressions);
+      $("repKpiEvents").textContent = String(data.kpi.events_in_period);
+      $("repPreviewTitle").textContent = `Звіт: ${data.project_name} (${data.period_start} — ${data.period_end})`;
+
+      const fmtMap = (m) => Object.entries(m || {}).map(([k, v]) => `${k}: ${v}`).join(", ") || "—";
+      $("repBreakdowns").innerHTML =
+        `<div><strong>Рівні:</strong> ${escapeHtml(fmtMap(data.by_level))} · <strong>Середовища:</strong> ${escapeHtml(fmtMap(data.by_environment))} · <strong>Релізи:</strong> ${escapeHtml(fmtMap(data.by_release))}</div>`;
+
+      const list = $("repIssuesPreview");
+      if (!data.issues.length) {
+        list.innerHTML = '<p class="muted">За обраними параметрами помилок не знайдено.</p>';
+        return;
+      }
+      list.innerHTML = data.issues
+        .map(
+          (i) => `
+          <div class="list-item clickable" data-rep-issue-id="${i.id}">
+            <div style="flex:1;min-width:0;">
+              <div>
+                <span class="badge badge-${escapeHtml(i.level)}">${escapeHtml(i.level)}</span>
+                <strong>${escapeHtml(i.title)}</strong>
+                ${i.is_regression ? '<span class="badge badge-warning">регресія</span>' : ""}
+              </div>
+              <div class="muted" style="margin-top:4px;">
+                ${escapeHtml(i.project_name)} · ${escapeHtml(i.culprit)} · Реліз: ${escapeHtml(i.release)} · Остання: ${escapeHtml(i.last_seen)}
+              </div>
+            </div>
+            <div class="mono"><strong>${i.events_period}</strong> / ${i.events_total}</div>
+          </div>`
+        )
+        .join("");
+
+      list.querySelectorAll("[data-rep-issue-id]").forEach((el) => {
+        el.addEventListener("click", () => openIssueDetail(Number(el.dataset.repIssueId)));
+      });
+    } catch (err) {
+      showToast(err.message);
     }
   }
 
@@ -516,7 +744,7 @@
     state.projects = await api("/api/v1/projects");
     const select = $("filterProject");
     const prev = select.value;
-    select.innerHTML =
+    const optionsHtml =
       '<option value="">Усі проєкти</option>' +
       state.projects
         .map(
@@ -524,7 +752,15 @@
             `<option value="${p.id}">${escapeHtml(p.name)} (${p.unresolved_count})</option>`
         )
         .join("");
+    select.innerHTML = optionsHtml;
     if (prev) select.value = prev;
+
+    const repSel = $("repProject");
+    if (repSel) {
+      const prevRep = repSel.value;
+      repSel.innerHTML = optionsHtml;
+      if (prevRep) repSel.value = prevRep;
+    }
 
     if (renderPanel) renderProjectsPanel();
   }
@@ -955,6 +1191,7 @@
 
     $("tabIssues").classList.add("hidden");
     $("tabProjects").classList.add("hidden");
+    if ($("tabReports")) $("tabReports").classList.add("hidden");
     $("tabSettings").classList.add("hidden");
     $("tabProfile").classList.add("hidden");
     $("issueDetailView").classList.remove("hidden");
@@ -1630,6 +1867,11 @@
             default_rate_limit_rpm: Number($("setDefaultRpm").value) || 120,
             retention_interval_hours: Number($("setRetentionInterval").value) || 6,
             custom_scrub_patterns: $("setCustomScrubPatterns") ? $("setCustomScrubPatterns").value : "",
+            notify_enabled: $("setNotifyEnabled") ? $("setNotifyEnabled").checked : true,
+            notify_new_issue: $("setNotifyNewIssue") ? $("setNotifyNewIssue").checked : true,
+            notify_regression: $("setNotifyRegression") ? $("setNotifyRegression").checked : true,
+            notify_min_level: $("setNotifyMinLevel") ? $("setNotifyMinLevel").value : "error",
+            notify_cooldown_seconds: $("setNotifyCooldown") ? Number($("setNotifyCooldown").value) : 60,
           }),
         });
         applyPublicConfig(updated);
@@ -1694,6 +1936,66 @@
         }
       });
     }
+
+    /* Notification Center & Push Events */
+    if ($("notifBellBtn")) {
+      $("notifBellBtn").addEventListener("click", () => {
+        const panel = $("notifPanel");
+        const willOpen = panel.classList.contains("hidden");
+        panel.classList.toggle("hidden");
+        if (willOpen) {
+          loadNotifications(true);
+          refreshPushUi();
+        }
+      });
+    }
+    if ($("notifCloseBtn")) {
+      $("notifCloseBtn").addEventListener("click", () => $("notifPanel").classList.add("hidden"));
+    }
+    if ($("notifMarkAllBtn")) {
+      $("notifMarkAllBtn").addEventListener("click", async () => {
+        try {
+          await api("/api/v1/notifications/read-all", { method: "POST" });
+          $("notifPanel").classList.add("hidden");
+          loadNotifications(false);
+          showToast("Усі сповіщення позначено прочитаними");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+    if ($("notifClearBtn")) {
+      $("notifClearBtn").addEventListener("click", async () => {
+        try {
+          await api("/api/v1/notifications/clear", { method: "DELETE" });
+          loadNotifications(true);
+          showToast("Історію сповіщень очищено");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
+    [$("notifPushToggleBtn"), $("profilePushToggleBtn")].forEach((b) => {
+      if (b) b.addEventListener("click", togglePushSubscription);
+    });
+    [$("notifTestPushBtn"), $("profileTestPushBtn")].forEach((b) => {
+      if (b) b.addEventListener("click", sendTestPushNotification);
+    });
+
+    /* PDF Reports Events */
+    if ($("refreshReportBtn")) {
+      $("refreshReportBtn").addEventListener("click", loadReportPreview);
+    }
+    ["repProject", "repDays", "repStatus", "repLevel"].forEach((id) => {
+      if ($(id)) $(id).addEventListener("change", loadReportPreview);
+    });
+    if ($("downloadReportPdfBtn")) {
+      $("downloadReportPdfBtn").addEventListener("click", () => {
+        const qs = buildReportQueryString();
+        window.location.href = `/api/v1/reports/export-pdf?${qs}`;
+      });
+    }
+    window.addEventListener("hashchange", handleIssueHashDeepLink);
 
     $("runMaintenanceBtn").addEventListener("click", async () => {
       try {

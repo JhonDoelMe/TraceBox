@@ -312,6 +312,11 @@ class InstanceSettingsResponse(BaseModel):
     max_events_per_issue: int = 500
     retention_interval_hours: int = 6
     custom_scrub_patterns: str = ""
+    notify_enabled: bool = True
+    notify_new_issue: bool = True
+    notify_regression: bool = True
+    notify_min_level: str = "error"
+    notify_cooldown_seconds: int = 60
 
 
 class InstanceSettingsUpdateRequest(BaseModel):
@@ -327,6 +332,11 @@ class InstanceSettingsUpdateRequest(BaseModel):
     max_events_per_issue: int | None = Field(default=None, ge=10, le=10000)
     retention_interval_hours: int | None = Field(default=None, ge=1, le=168)
     custom_scrub_patterns: str | None = Field(default=None, max_length=4000)
+    notify_enabled: bool | None = None
+    notify_new_issue: bool | None = None
+    notify_regression: bool | None = None
+    notify_min_level: Literal["info", "warning", "error", "fatal"] | None = None
+    notify_cooldown_seconds: int | None = Field(default=None, ge=0, le=3600)
 
 
 class SetupStatusResponse(BaseModel):
@@ -447,3 +457,48 @@ class SanitizerTestResponse(BaseModel):
     sanitized: Any
     parsed_as_json: bool
     redactions_count: int
+
+
+class NotificationItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    project_id: int | None
+    issue_id: int | None
+    event_type: str
+    level: str
+    title: str
+    body: str
+    is_read: bool
+    created_at: datetime
+
+
+class NotificationListResponse(BaseModel):
+    items: list[NotificationItem]
+    unread_count: int
+    total: int
+
+
+class PushSubscriptionKeys(BaseModel):
+    p256dh: str = Field(..., min_length=10, max_length=255)
+    auth: str = Field(..., min_length=8, max_length=255)
+
+
+class PushSubscribeRequest(BaseModel):
+    endpoint: str = Field(..., min_length=10, max_length=2048)
+    keys: PushSubscriptionKeys
+
+
+class PushUnsubscribeRequest(BaseModel):
+    endpoint: str = Field(..., min_length=10, max_length=2048)
+
+
+class VapidPublicKeyResponse(BaseModel):
+    public_key: str
+    subscriptions_count: int
+
+
+class PushTestResponse(BaseModel):
+    sent: int
+    failed: int
+    in_app_created: bool = True

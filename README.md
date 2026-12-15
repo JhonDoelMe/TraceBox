@@ -1,6 +1,6 @@
 # TraceBox
 
-[![Version](https://img.shields.io/badge/version-0.7.0-0ea5e9.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.8.0-0ea5e9.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](backend/pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-async-009688.svg)](backend/app/main.py)
@@ -11,7 +11,7 @@
 
 ---
 
-## Основні можливості (`v0.7.0`)
+## Основні можливості (`v0.8.0`)
 
 - **Zero-`.env` + Web Setup Wizard (`/setup`):** автогенерація криптостійкого `SECRET_KEY` у `data/instance.config.json` (`chmod 0600`), налаштування першого адміністратора через веб-інтерфейс і зберігання всіх параметрів брендингу, політик та лімітів у БД (`instance_settings`) без хардкоду доменів чи шляхів.
 - **Сумісність із Sentry SDK:** прийом `POST /api/{project_id}/envelope/` (`gzip`/`deflate` із захистом від zip-bomb) і `POST /api/{project_id}/store/`, автоматичний **Sentry DSN** (`https://<key>@<host>/<project_id>`) у картці кожного API-ключа.
@@ -27,6 +27,8 @@
 - **Дедуплікація та Release-aware регресії:**
   - Групування подій у `Issue` за стабільним SHA-256 fingerprint (тип винятку + нормалізований верхній in-app стекфрейм / повідомлення).
   - Закриття Issue «у релізі» (наприклад, `6.6.5`) ігнорує запізнілі події зі старіших клієнтів (`<= 6.6.5`) і перевідкриває Issue з міткою регресії лише при появі помилки в новішій версії (`> 6.6.5`).
+- **Сповіщення про помилки (Центр `🔔` + Web Push VAPID):** миттєві in-app сповіщення з бейджем і браузерні/PWA Push-сповіщення (автогенерація VAPID-ключів без `.env`), фільтр рівня, анти-спам cooldown і перехід на конкретний Issue по кліку.
+- **Аналітичні PDF-звіти (`📄 Звіти`):** конструктор звітів по проєкту, періоду, статусу й рівню з живим прев'ю та вивантаженням у A4 PDF (`fpdf2` + кирилиця `DejaVuSans`, KPI, таблиця Issues, нотатки, `X-Report-SHA256`).
 - **Універсальні Webhooks (HMAC-SHA256 + SSRF-захист):**
   - Асинхронний HTTP `POST` на події `new_issue` та `regression` із заголовками `X-TraceBox-Event`, `X-TraceBox-Timestamp`, `X-TraceBox-Signature: sha256=...`.
   - Вбудований SSRF-фільтр блокує `localhost`, `.local`/`.internal`, приватні/loopback/link-local/cloud-metadata IP (включно з DNS-резолвом) і відключає HTTP-редіректи.
@@ -89,7 +91,7 @@ alembic upgrade head
 uvicorn app.main:app --host 127.0.0.1 --port 8095 --reload
 ```
 
-Запуск повного набору тестів (41 тест):
+Запуск повного набору тестів (44 тести):
 
 ```bash
 cd backend

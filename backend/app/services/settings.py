@@ -22,6 +22,11 @@ ALLOWED_SETTING_KEYS: frozenset[str] = frozenset(
         "max_events_per_issue",
         "retention_interval_hours",
         "custom_scrub_patterns",
+        "notify_enabled",
+        "notify_new_issue",
+        "notify_regression",
+        "notify_min_level",
+        "notify_cooldown_seconds",
     }
 )
 
@@ -80,6 +85,13 @@ def _effective_int(key: str, fallback: int, *, min_val: int, max_val: int) -> in
     return max(min_val, min(max_val, fallback))
 
 
+def _effective_bool(key: str, fallback: bool) -> bool:
+    raw = _runtime_cache.get(key)
+    if raw is None or raw == "":
+        return fallback
+    return raw.strip().lower() in ("1", "true", "yes", "on")
+
+
 def get_effective_settings(settings: Settings | None = None) -> dict[str, Any]:
     cfg = settings or get_settings()
     return {
@@ -108,4 +120,15 @@ def get_effective_settings(settings: Settings | None = None) -> dict[str, Any]:
             "retention_interval_hours", cfg.retention_interval_hours, min_val=1, max_val=168
         ),
         "custom_scrub_patterns": _effective_str("custom_scrub_patterns", ""),
+        "notify_enabled": _effective_bool("notify_enabled", True),
+        "notify_new_issue": _effective_bool("notify_new_issue", True),
+        "notify_regression": _effective_bool("notify_regression", True),
+        "notify_min_level": (
+            _effective_str("notify_min_level", "error").lower()
+            if _effective_str("notify_min_level", "error").lower() in ("info", "warning", "error", "fatal")
+            else "error"
+        ),
+        "notify_cooldown_seconds": _effective_int(
+            "notify_cooldown_seconds", 60, min_val=0, max_val=3600
+        ),
     }

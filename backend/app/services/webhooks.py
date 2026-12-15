@@ -107,7 +107,7 @@ async def send_single_webhook(
     ts = int(time.time())
     headers = {
         "Content-Type": "application/json",
-        "User-Agent": "TraceBox-Webhook/0.7.0",
+        "User-Agent": "TraceBox-Webhook/0.8.0",
         "X-TraceBox-Event": event_type,
         "X-TraceBox-Timestamp": str(ts),
     }
