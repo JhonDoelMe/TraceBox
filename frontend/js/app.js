@@ -483,11 +483,24 @@
     return (state.publicConfig.public_url || window.location.origin).replace(/\/+$/, "");
   }
 
+  function buildSentryDsn(rawKey, projectId) {
+    try {
+      const u = new URL(effectiveBaseUrl());
+      const pathPrefix = u.pathname && u.pathname !== "/" ? u.pathname.replace(/\/+$/, "") : "";
+      return `${u.protocol}//${rawKey}@${u.host}${pathPrefix}/${projectId}`;
+    } catch {
+      return `https://${rawKey}@${window.location.host}/${projectId}`;
+    }
+  }
+
   function renderQuickstart(apiKeyPlaceholder = "tbx_YOUR_API_KEY") {
     const origin = effectiveBaseUrl();
+    const pid = state.selectedProjectId || 1;
+    const dsn = buildSentryDsn(apiKeyPlaceholder, pid);
     const snippets = {
       python: `import tracebox\n\ntracebox.init(\n    url="${origin}",\n    api_key="${apiKeyPlaceholder}",\n    environment="production",\n    release="1.0.0",\n)\ntracebox.install_fastapi(app)`,
       js: `<script src="/js/tracebox.js"></script>\n<script>\n  TraceBox.init({\n    url: "${origin}",\n    apiKey: "${apiKeyPlaceholder}",\n    environment: "production",\n    release: "1.0.0"\n  });\n</script>`,
+      sentry: `# Python (pip install sentry-sdk)\nimport sentry_sdk\n\nsentry_sdk.init(\n    dsn="${dsn}",\n    environment="production",\n    release="1.0.0",\n)\n\n// JavaScript / React / Vue (@sentry/browser)\nSentry.init({\n  dsn: "${dsn}",\n  environment: "production",\n  release: "1.0.0",\n});`,
       curl: `curl -X POST "${origin}/api/v1/ingest" \\\n  -H "Content-Type: application/json" \\\n  -H "X-API-Key: ${apiKeyPlaceholder}" \\\n  -d '{"level":"error","environment":"production","exception_type":"TestError","message":"Hello TraceBox"}'`,
     };
     $("quickstartCode").textContent = snippets[state.quickstartLang] || snippets.python;
@@ -545,7 +558,8 @@
             ${
               k.can_reveal
                 ? `<button type="button" class="btn btn-secondary btn-sm" data-reveal-key="${k.id}">${revealed ? "Сховати" : "👁 Показати"}</button>
-                   <button type="button" class="btn btn-secondary btn-sm" data-copy-key="${k.id}">📋 Копіювати</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-copy-key="${k.id}">📋 Ключ</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-copy-dsn="${k.id}" title="Скопіювати Sentry DSN для офіційного sentry-sdk">📋 Sentry DSN</button>
                    <button type="button" class="btn btn-ghost btn-sm" data-lock-key="${k.id}" title="Знищити прев'ю назавжди (ключ залишиться активним)">🔒</button>`
                 : ""
             }
@@ -591,6 +605,22 @@
             raw = data.raw_key;
           }
           await copyText(raw, "API-ключ скопійовано");
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-copy-dsn]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const keyId = Number(btn.dataset.copyDsn);
+        try {
+          let raw = state.revealedKeys.get(keyId);
+          if (!raw) {
+            const data = await api(`/api/v1/projects/${projectId}/keys/${keyId}/reveal`);
+            raw = data.raw_key;
+          }
+          await copyText(buildSentryDsn(raw, projectId), "Sentry DSN скопійовано");
         } catch (err) {
           showToast(err.message);
         }

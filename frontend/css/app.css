@@ -493,7 +493,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   gap: 3px;
 }
 #quickstartTabs {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 .pill {
   background: transparent;

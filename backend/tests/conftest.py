@@ -58,6 +58,7 @@ async def client(test_settings: Settings, monkeypatch: pytest.MonkeyPatch) -> As
     monkeypatch.setattr("app.routers.health.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.auth.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.projects.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.routers.sentry.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.settings.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.setup.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.system.get_settings", lambda: test_settings)

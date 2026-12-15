@@ -20,6 +20,7 @@ from app.routers import (
     issues,
     legal,
     projects,
+    sentry as sentry_router,
     settings as settings_router,
     setup,
     system,
@@ -148,6 +149,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     app.include_router(health.router)
     app.include_router(ingest.router)
+    app.include_router(sentry_router.router)
     app.include_router(setup.router)
     app.include_router(auth.router)
     app.include_router(projects.router)

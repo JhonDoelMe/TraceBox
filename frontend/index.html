@@ -26,7 +26,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/app.css?v=0.4.0" />
+  <link rel="stylesheet" href="/static/css/app.css?v=0.5.0" />
 </head>
 <body>
   <!-- PWA Install Top Banner (full-width header banner with "Пізніше") -->
@@ -348,8 +348,9 @@
                 <button id="copySnippetBtn" class="btn btn-ghost btn-sm" type="button">📋 Копіювати</button>
               </div>
               <div class="status-pills" id="quickstartTabs" style="margin-bottom: 10px;">
-                <button type="button" class="pill active" data-lang="python">Python / FastAPI</button>
-                <button type="button" class="pill" data-lang="js">JavaScript / PWA</button>
+                <button type="button" class="pill active" data-lang="python">Python</button>
+                <button type="button" class="pill" data-lang="js">JS / PWA</button>
+                <button type="button" class="pill" data-lang="sentry">Sentry SDK</button>
                 <button type="button" class="pill" data-lang="curl">cURL</button>
               </div>
               <pre id="quickstartCode" class="json-block"></pre>
@@ -516,6 +517,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/app.js?v=0.4.0"></script>
+  <script src="/static/js/app.js?v=0.5.0"></script>
 </body>
 </html>
