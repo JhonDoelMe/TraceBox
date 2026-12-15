@@ -15,6 +15,7 @@ from app.models import ApiKey, Project
 from app.routers.auth import reset_login_lockouts
 from app.services.rate_limiter import rate_limiter
 from app.services.security import generate_api_key
+from app.services.settings import reset_settings_cache
 
 
 @pytest_asyncio.fixture
@@ -29,6 +30,7 @@ async def test_settings(tmp_path: Path) -> AsyncIterator[Settings]:
     get_settings.cache_clear()
     rate_limiter.reset()
     reset_login_lockouts()
+    reset_settings_cache()
     init_db_engine(settings)
     engine = get_engine()
     async with engine.begin() as conn:
@@ -54,7 +56,7 @@ async def client(test_settings: Settings, monkeypatch: pytest.MonkeyPatch) -> As
     monkeypatch.setattr("app.routers.health.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.auth.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.routers.projects.get_settings", lambda: test_settings)
-    monkeypatch.setattr("app.routers.legal.get_settings", lambda: test_settings)
+    monkeypatch.setattr("app.services.settings.get_settings", lambda: test_settings)
     monkeypatch.setattr("app.deps.get_settings", lambda: test_settings)
     app = create_app(test_settings)
     transport = httpx.ASGITransport(app=app)
@@ -64,7 +66,7 @@ async def client(test_settings: Settings, monkeypatch: pytest.MonkeyPatch) -> As
 
 @pytest_asyncio.fixture
 async def project_with_key(db_session: AsyncSession) -> tuple[Project, ApiKey, str]:
-    project = Project(slug="sd-gen016", name="SD-GEN016", platform="python", retention_days=30)
+    project = Project(slug="demo-service", name="Demo Service", platform="python", retention_days=30)
     db_session.add(project)
     await db_session.flush()
 

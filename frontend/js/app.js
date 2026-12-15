@@ -1,8 +1,21 @@
 (() => {
   "use strict";
 
+  const PWA_DISMISS_KEY = "tracebox_pwa_dismissed_until";
+  const PWA_DISMISS_DAYS = 7;
+
   const state = {
     user: null,
+    publicConfig: {
+      instance_name: "TraceBox",
+      version: "0.3.0",
+      public_url: "",
+      org_name: "TraceBox Self-Hosted",
+      contact_email: "",
+      repo_url: "",
+      default_retention_days: 30,
+      key_reveal_hours: 48,
+    },
     projects: [],
     selectedProjectId: null,
     issuesPage: 1,
@@ -93,8 +106,61 @@
     return data;
   }
 
+  /* Dynamic Public Config (Zero-Hardcode Branding & Footer) */
+  function applyPublicConfig(cfg) {
+    if (!cfg) return;
+    state.publicConfig = { ...state.publicConfig, ...cfg };
+    const name = state.publicConfig.instance_name || "TraceBox";
+    const ver = `v${state.publicConfig.version || "0.3.0"}`;
+    const org = state.publicConfig.org_name || "TraceBox Self-Hosted";
+    const email = (state.publicConfig.contact_email || "").trim();
+    const repo = (state.publicConfig.repo_url || "").trim();
+
+    document.title = `${name} — Error Tracker`;
+    document.querySelectorAll(".js-brand-name").forEach((el) => { el.textContent = name; });
+    document.querySelectorAll(".js-app-version").forEach((el) => { el.textContent = ver; });
+    document.querySelectorAll(".js-reveal-hours").forEach((el) => {
+      el.textContent = String(state.publicConfig.key_reveal_hours || 48);
+    });
+
+    const projRet = $("projRetention");
+    if (projRet && !projRet.dataset.touched) {
+      projRet.value = String(state.publicConfig.default_retention_days || 30);
+    }
+
+    const emailHtml = email
+      ? ` · <a href="mailto:${escapeHtml(email)}">${escapeHtml(email)}</a>`
+      : "";
+    document.querySelectorAll(".js-footer-copy").forEach((el) => {
+      el.innerHTML = `© <strong>${escapeHtml(org)}</strong>, 2026${emailHtml}`;
+    });
+
+    const repoLink = repo
+      ? `<span class="footer-dot">•</span><a href="${escapeHtml(repo)}" target="_blank" rel="noopener">🐙 Репозиторій</a>`
+      : "";
+    document.querySelectorAll(".js-legal-links").forEach((el) => {
+      el.innerHTML = `
+        <a href="/license" target="_blank" rel="noopener">📜 Ліцензія MIT</a>
+        <span class="footer-dot">•</span>
+        <a href="/privacy" target="_blank" rel="noopener">🔒 Конфіденційність</a>
+        <span class="footer-dot">•</span>
+        <a href="/terms" target="_blank" rel="noopener">📄 Умови використання</a>
+        ${repoLink}
+      `;
+    });
+  }
+
+  async function loadPublicConfig() {
+    try {
+      const cfg = await api("/api/v1/public-config");
+      applyPublicConfig(cfg);
+    } catch (_) {}
+  }
+
   /* 3-Mode Theme: auto -> dark -> light */
   const THEME_LABELS = { auto: "🌓 Авто", dark: "🌙 Темна", light: "☀️ Світла" };
+  const THEME_ICONS = { auto: "🌓", dark: "🌙", light: "☀️" };
+
   function applyTheme(mode) {
     const effective =
       mode === "auto"
@@ -105,8 +171,22 @@
     document.documentElement.setAttribute("data-theme", effective);
     const meta = $("metaThemeColor");
     if (meta) meta.setAttribute("content", effective === "light" ? "#ffffff" : "#0f172a");
+
     const btn = $("themeToggleBtn");
-    if (btn) btn.textContent = THEME_LABELS[mode] || THEME_LABELS.auto;
+    if (btn) {
+      const isNarrow = window.innerWidth <= 820;
+      btn.textContent = isNarrow ? THEME_ICONS[mode] : THEME_LABELS[mode];
+      btn.title = `Тема: ${THEME_LABELS[mode]}`;
+    }
+    document.querySelectorAll("#drawerThemeGroup .pill").forEach((p) => {
+      p.classList.toggle("active", p.dataset.themeSet === mode);
+    });
+  }
+
+  function setThemeMode(mode) {
+    localStorage.setItem("tracebox_theme_mode", mode);
+    applyTheme(mode);
+    showToast(`Тема: ${THEME_LABELS[mode]}`);
   }
 
   function initTheme() {
@@ -121,18 +201,31 @@
         }
       });
     }
+    window.addEventListener("resize", () => {
+      applyTheme(localStorage.getItem("tracebox_theme_mode") || "auto");
+    });
 
     $("themeToggleBtn").addEventListener("click", () => {
       const order = ["auto", "dark", "light"];
       const cur = localStorage.getItem("tracebox_theme_mode") || "auto";
-      const next = order[(order.indexOf(cur) + 1) % order.length];
-      localStorage.setItem("tracebox_theme_mode", next);
-      applyTheme(next);
-      showToast(`Тема: ${THEME_LABELS[next]}`);
+      setThemeMode(order[(order.indexOf(cur) + 1) % order.length]);
+    });
+
+    document.querySelectorAll("#drawerThemeGroup .pill").forEach((btn) => {
+      btn.addEventListener("click", () => setThemeMode(btn.dataset.themeSet));
     });
   }
 
-  /* PWA Service Worker & Install Prompt */
+  /* PWA Service Worker & Top Install Banner with "Пізніше" */
+  function isPwaDismissed() {
+    try {
+      const until = Number(localStorage.getItem(PWA_DISMISS_KEY) || "0");
+      return until > Date.now();
+    } catch {
+      return false;
+    }
+  }
+
   function initPwa() {
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
@@ -142,20 +235,42 @@
     window.addEventListener("beforeinstallprompt", (e) => {
       e.preventDefault();
       state.deferredInstallPrompt = e;
-      $("pwaInstallBtn")?.classList.remove("hidden");
+      if (!isPwaDismissed()) {
+        $("pwaInstallBanner")?.classList.remove("hidden");
+      }
+    });
+    window.addEventListener("appinstalled", () => {
+      $("pwaInstallBanner")?.classList.add("hidden");
+      state.deferredInstallPrompt = null;
     });
     $("pwaInstallBtn")?.addEventListener("click", async () => {
       if (!state.deferredInstallPrompt) return;
       state.deferredInstallPrompt.prompt();
       await state.deferredInstallPrompt.userChoice;
       state.deferredInstallPrompt = null;
-      $("pwaInstallBtn").classList.add("hidden");
+      $("pwaInstallBanner")?.classList.add("hidden");
     });
+    $("pwaDismissBtn")?.addEventListener("click", () => {
+      const until = Date.now() + PWA_DISMISS_DAYS * 24 * 3600 * 1000;
+      try { localStorage.setItem(PWA_DISMISS_KEY, String(until)); } catch (_) {}
+      $("pwaInstallBanner")?.classList.add("hidden");
+    });
+  }
+
+  /* Mobile Drawer */
+  function openDrawer() {
+    $("mobileDrawer").classList.remove("hidden");
+    $("drawerBackdrop").classList.remove("hidden");
+  }
+  function closeDrawer() {
+    $("mobileDrawer").classList.add("hidden");
+    $("drawerBackdrop").classList.add("hidden");
   }
 
   /* Auth & Shell */
   function showLogin() {
     state.user = null;
+    closeDrawer();
     $("appShell").classList.add("hidden");
     $("loginView").classList.remove("hidden");
   }
@@ -164,9 +279,14 @@
     state.user = user;
     $("loginView").classList.add("hidden");
     $("appShell").classList.remove("hidden");
-    $("currentUserBadge").textContent = `${user.username} (${user.role})`;
+    const label = `${user.username} (${user.role})`;
+    $("currentUserBadge").textContent = label;
+    $("drawerUserLabel").textContent = label;
 
     const isAdmin = user.role === "admin";
+    document.querySelectorAll(".js-admin-only").forEach((el) => {
+      el.classList.toggle("hidden", !isAdmin);
+    });
     $("createProjectBox").classList.toggle("hidden", !isAdmin);
     $("adminUsersCard").classList.toggle("hidden", !isAdmin);
     $("btnDeleteIssue").classList.toggle("hidden", !isAdmin);
@@ -180,6 +300,7 @@
     initTheme();
     initPwa();
     bindEvents();
+    await loadPublicConfig();
     try {
       const user = await api("/api/v1/auth/me");
       await enterApp(user);
@@ -189,12 +310,14 @@
   }
 
   function switchTab(tabName) {
-    document.querySelectorAll(".nav-tab").forEach((btn) => {
+    closeDrawer();
+    document.querySelectorAll(".nav-tab, .drawer-item").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.tab === tabName);
     });
     $("tabIssues").classList.toggle("hidden", tabName !== "issues");
     $("issueDetailView").classList.add("hidden");
     $("tabProjects").classList.toggle("hidden", tabName !== "projects");
+    $("tabSettings").classList.toggle("hidden", tabName !== "settings");
     $("tabProfile").classList.toggle("hidden", tabName !== "profile");
 
     if (tabName === "issues") {
@@ -202,7 +325,21 @@
       loadIssues();
     }
     if (tabName === "projects") loadProjects(true);
+    if (tabName === "settings" && state.user?.role === "admin") loadAdminSettings();
     if (tabName === "profile" && state.user?.role === "admin") loadUsers();
+  }
+
+  /* Admin Instance Settings */
+  async function loadAdminSettings() {
+    const cfg = await api("/api/v1/settings");
+    applyPublicConfig(cfg);
+    $("setInstanceName").value = cfg.instance_name || "TraceBox";
+    $("setOrgName").value = cfg.org_name || "";
+    $("setPublicUrl").value = cfg.public_url || "";
+    $("setContactEmail").value = cfg.contact_email || "";
+    $("setRepoUrl").value = cfg.repo_url || "";
+    $("setRetentionDays").value = String(cfg.default_retention_days || 30);
+    $("setKeyRevealHours").value = String(cfg.key_reveal_hours || 48);
   }
 
   /* KPI Stats */
@@ -218,7 +355,7 @@
     } catch (_) {}
   }
 
-  /* Projects & Keys (with 48h Reveal + Test Event + Quickstart) */
+  /* Projects & Keys (with 48h Reveal + Rotate + Edit Type + Test Event + Quickstart) */
   async function loadProjects(renderPanel = false) {
     state.projects = await api("/api/v1/projects");
     const select = $("filterProject");
@@ -265,8 +402,12 @@
     });
   }
 
+  function effectiveBaseUrl() {
+    return (state.publicConfig.public_url || window.location.origin).replace(/\/+$/, "");
+  }
+
   function renderQuickstart(apiKeyPlaceholder = "tbx_YOUR_API_KEY") {
-    const origin = window.location.origin;
+    const origin = effectiveBaseUrl();
     const snippets = {
       python: `import tracebox\n\ntracebox.init(\n    url="${origin}",\n    api_key="${apiKeyPlaceholder}",\n    environment="production",\n    release="1.0.0",\n)\ntracebox.install_fastapi(app)`,
       js: `<script src="/js/tracebox.js"></script>\n<script>\n  TraceBox.init({\n    url: "${origin}",\n    apiKey: "${apiKeyPlaceholder}",\n    environment: "production",\n    release: "1.0.0"\n  });\n</script>`,
@@ -300,19 +441,20 @@
       container.innerHTML = '<p class="muted">Ключів ще немає. Згенеруйте перший нижче.</p>';
       return;
     }
+    const revealHours = state.publicConfig.key_reveal_hours || 48;
     container.innerHTML = keys
       .map((k) => {
         const revealed = state.revealedKeys.get(k.id);
         const revealMeta = k.can_reveal
           ? `<span class="badge badge-info">⏱ ще ${escapeHtml(formatRemaining(k.reveal_remaining_seconds))}</span>`
           : k.is_active
-          ? '<span class="badge">🔒 прев\'ю сховано</span>'
+          ? `<span class="badge" title="Ключ створено до появи 48-годинного вікна або термін вичерпано. Натисніть 'Оновити ключ', щоб згенерувати новий із доступом на ${revealHours} год.">🔒 прев'ю недоступне</span>`
           : "";
 
         return `
         <div class="list-item">
-          <div style="flex: 1; min-width: 200px;">
-            <div>
+          <div style="flex: 1; min-width: 0; width: 100%;">
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px;">
               <strong>${escapeHtml(k.label)}</strong>
               <span class="badge">${escapeHtml(k.key_type)}</span>
               ${k.is_active ? revealMeta : '<span class="badge badge-error">відкликано</span>'}
@@ -325,15 +467,17 @@
           <div class="key-actions">
             ${
               k.can_reveal
-                ? `<button class="btn btn-secondary btn-sm" data-reveal-key="${k.id}">${revealed ? "Сховати" : "👁 Показати"}</button>
-                   <button class="btn btn-secondary btn-sm" data-copy-key="${k.id}">📋 Копіювати</button>
-                   <button class="btn btn-ghost btn-sm" data-lock-key="${k.id}" title="Знищити прев'ю назавжди (ключ залишиться активним)">🔒</button>`
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-reveal-key="${k.id}">${revealed ? "Сховати" : "👁 Показати"}</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-copy-key="${k.id}">📋 Копіювати</button>
+                   <button type="button" class="btn btn-ghost btn-sm" data-lock-key="${k.id}" title="Знищити прев'ю назавжди (ключ залишиться активним)">🔒</button>`
                 : ""
             }
             ${
               k.is_active
-                ? `<button class="btn btn-danger btn-sm" data-revoke-key="${k.id}">Відкликати</button>`
-                : `<button class="btn btn-ghost btn-sm" data-delete-key="${k.id}">Видалити</button>`
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-rotate-key="${k.id}" title="Згенерувати новий ключ і відкрити доступ на ${revealHours} год">🔄 Оновити ключ</button>
+                   <button type="button" class="btn btn-ghost btn-sm" data-toggle-type="${k.id}" data-cur-type="${escapeHtml(k.key_type)}" title="Змінити тип server / browser">⇄ ${k.key_type === "server" ? "browser" : "server"}</button>
+                   <button type="button" class="btn btn-danger btn-sm" data-revoke-key="${k.id}">Відкликати</button>`
+                : `<button type="button" class="btn btn-ghost btn-sm" data-delete-key="${k.id}">Видалити</button>`
             }
           </div>
         </div>`;
@@ -373,6 +517,31 @@
         } catch (err) {
           showToast(err.message);
         }
+      });
+    });
+
+    container.querySelectorAll("[data-rotate-key]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("Оновити (перегенерувати) цей API-ключ? Старий ключ перестане працювати, а новий буде доступний для копіювання 48 год.")) return;
+        const keyId = Number(btn.dataset.rotateKey);
+        const rotated = await api(`/api/v1/projects/${projectId}/keys/${keyId}/rotate`, { method: "POST" });
+        state.revealedKeys.set(rotated.id, rotated.raw_key);
+        renderQuickstart(rotated.raw_key);
+        await loadProjectKeys(projectId);
+        showToast("Ключ оновлено — тепер доступний для перегляду й копіювання!");
+      });
+    });
+
+    container.querySelectorAll("[data-toggle-type]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const keyId = Number(btn.dataset.toggleType);
+        const nextType = btn.dataset.curType === "server" ? "browser" : "server";
+        await api(`/api/v1/projects/${projectId}/keys/${keyId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ key_type: nextType }),
+        });
+        showToast(`Тип ключа змінено на ${nextType}`);
+        loadProjectKeys(projectId);
       });
     });
 
@@ -444,7 +613,7 @@
   function renderIssuesList(data) {
     const list = $("issuesList");
     if (!data.items.length) {
-      list.innerHTML = '<div class="card"><p class="muted">Помилок за обраними фільтрами не знайдено.</p></div>';
+      list.innerHTML = '<div class="card" style="text-align:center;"><p class="muted">Помилок за обраними фільтрами не знайдено.</p></div>';
       $("issuesPagination").innerHTML = "";
       return;
     }
@@ -494,9 +663,9 @@
     $("issuesPagination").innerHTML = `
       <span>Усього: ${data.total}</span>
       <div style="display:flex;align-items:center;gap:8px;">
-        <button class="btn btn-ghost btn-sm" id="pgPrev" ${data.page <= 1 ? "disabled" : ""}>← Попередня</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="pgPrev" ${data.page <= 1 ? "disabled" : ""}>← Попередня</button>
         <span>${data.page} / ${totalPages}</span>
-        <button class="btn btn-ghost btn-sm" id="pgNext" ${data.page >= totalPages ? "disabled" : ""}>Наступна →</button>
+        <button type="button" class="btn btn-ghost btn-sm" id="pgNext" ${data.page >= totalPages ? "disabled" : ""}>Наступна →</button>
       </div>
     `;
     $("pgPrev")?.addEventListener("click", () => {
@@ -529,6 +698,7 @@
 
     $("tabIssues").classList.add("hidden");
     $("tabProjects").classList.add("hidden");
+    $("tabSettings").classList.add("hidden");
     $("tabProfile").classList.add("hidden");
     $("issueDetailView").classList.remove("hidden");
     renderIssueDetail();
@@ -549,7 +719,7 @@
         <div class="note-item">
           <div class="note-header">
             <span><strong>${escapeHtml(n.author_username)}</strong> · <span class="muted">${formatDateTime(n.created_at)}</span></span>
-            ${canDel ? `<button class="btn btn-ghost btn-sm" data-del-note="${n.id}">✕</button>` : ""}
+            ${canDel ? `<button type="button" class="btn btn-ghost btn-sm" data-del-note="${n.id}">✕</button>` : ""}
           </div>
           <div class="note-body">${escapeHtml(n.body)}</div>
         </div>`;
@@ -609,7 +779,7 @@
 
     const toggleHtml =
       libCount > 0
-        ? `<button id="toggleLibFramesBtn" class="btn btn-ghost btn-sm" style="margin-bottom:10px;">
+        ? `<button type="button" id="toggleLibFramesBtn" class="btn btn-ghost btn-sm" style="margin-bottom:10px;">
              ${state.showLibFrames ? "Сховати бібліотечні фрейми" : `Показати всі фрейми (+${libCount} бібліотечних)`}
            </button>`
         : "";
@@ -648,8 +818,8 @@
           <span class="muted"> · ${formatDateTime(ev.timestamp)} · ${escapeHtml(ev.environment)}${ev.release ? ` · ${escapeHtml(ev.release)}` : ""}</span>
         </div>
         <div style="display:flex;gap:6px;">
-          <button id="evPrevBtn" class="btn btn-ghost btn-sm" ${state.currentEventIdx >= evCount - 1 ? "disabled" : ""}>← Старіша</button>
-          <button id="evNextBtn" class="btn btn-ghost btn-sm" ${state.currentEventIdx <= 0 ? "disabled" : ""}>Новіша →</button>
+          <button type="button" id="evPrevBtn" class="btn btn-ghost btn-sm" ${state.currentEventIdx >= evCount - 1 ? "disabled" : ""}>← Старіша</button>
+          <button type="button" id="evNextBtn" class="btn btn-ghost btn-sm" ${state.currentEventIdx <= 0 ? "disabled" : ""}>Новіша →</button>
         </div>
       </div>`
       : "";
@@ -672,7 +842,7 @@
       contextBlocks.push(
         `<div class="card-header" style="margin-bottom:8px;">
            <h3 style="margin:0;">HTTP Request</h3>
-           ${curlCmd ? '<button id="copyCurlBtn" class="btn btn-ghost btn-sm">📋 Copy as cURL</button>' : ""}
+           ${curlCmd ? '<button type="button" id="copyCurlBtn" class="btn btn-ghost btn-sm">📋 Copy as cURL</button>' : ""}
          </div>
          <pre class="json-block">${escapeHtml(JSON.stringify(ev.request, null, 2))}</pre>`
       );
@@ -756,7 +926,7 @@
     const { issue } = state.currentIssueDetail;
     const ev = state.currentEventDetail;
     const lines = [
-      `## TraceBox Issue #${issue.id}: ${issue.title}`,
+      `## ${state.publicConfig.instance_name} Issue #${issue.id}: ${issue.title}`,
       `- **Project:** ${issue.project_name} (\`${issue.project_slug}\`)`,
       `- **Level:** ${issue.level} | **Status:** ${issue.status}${issue.is_regression ? " (REGRESSION)" : ""}`,
       `- **Environment:** ${ev?.environment || issue.last_environment} | **Release:** ${ev?.release || issue.last_release || "—"}`,
@@ -798,6 +968,10 @@
 
   /* Event Bindings */
   function bindEvents() {
+    $("mobileMenuBtn").addEventListener("click", openDrawer);
+    $("drawerCloseBtn").addEventListener("click", closeDrawer);
+    $("drawerBackdrop").addEventListener("click", closeDrawer);
+
     $("loginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       $("loginError").classList.add("hidden");
@@ -818,17 +992,19 @@
       }
     });
 
-    $("logoutBtn").addEventListener("click", async () => {
+    async function doLogout() {
       await api("/api/v1/auth/logout", { method: "POST" }).catch(() => {});
       showLogin();
-    });
+    }
+    $("logoutBtn").addEventListener("click", doLogout);
+    $("drawerLogoutBtn").addEventListener("click", doLogout);
 
     $("brandHomeLink").addEventListener("click", (e) => {
       e.preventDefault();
       switchTab("issues");
     });
 
-    document.querySelectorAll(".nav-tab").forEach((btn) => {
+    document.querySelectorAll(".nav-tab, .drawer-item").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
 
@@ -864,7 +1040,6 @@
       loadIssues();
     });
 
-    /* Bulk select all & actions */
     $("bulkSelectAll").addEventListener("change", (e) => {
       const checked = e.target.checked;
       state.selectedIssueIds.clear();
@@ -954,7 +1129,10 @@
       }
     });
 
-    /* Projects & Keys & Quickstart */
+    $("projRetention")?.addEventListener("input", () => {
+      $("projRetention").dataset.touched = "1";
+    });
+
     $("createProjectForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
@@ -964,7 +1142,7 @@
             name: $("projName").value.trim(),
             slug: $("projSlug").value.trim(),
             platform: $("projPlatform").value,
-            retention_days: Number($("projRetention").value) || 30,
+            retention_days: Number($("projRetention").value) || state.publicConfig.default_retention_days || 30,
           }),
         });
         $("projName").value = "";
@@ -997,11 +1175,12 @@
         await loadProjectKeys(state.selectedProjectId);
         renderQuickstart(created.raw_key);
 
+        const hours = state.publicConfig.key_reveal_hours || 48;
         const banner = $("newKeyBanner");
         banner.innerHTML = `
-          <strong>Ключ створено (доступний для перегляду й копіювання протягом 48 год):</strong>
+          <strong>Ключ створено (доступний для перегляду й копіювання протягом ${hours} год):</strong>
           <code class="secret-code">${escapeHtml(created.raw_key)}</code>
-          <button id="copyRawKeyBtn" class="btn btn-primary btn-sm">📋 Скопіювати ключ</button>
+          <button type="button" id="copyRawKeyBtn" class="btn btn-primary btn-sm">📋 Скопіювати ключ</button>
         `;
         banner.classList.remove("hidden");
         $("copyRawKeyBtn").addEventListener("click", () => copyText(created.raw_key, "API-ключ скопійовано"));
@@ -1035,6 +1214,28 @@
 
     $("copySnippetBtn").addEventListener("click", () => {
       copyText($("quickstartCode").textContent || "", "Код інтеграції скопійовано");
+    });
+
+    $("instanceSettingsForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      try {
+        const updated = await api("/api/v1/settings", {
+          method: "PUT",
+          body: JSON.stringify({
+            instance_name: $("setInstanceName").value.trim(),
+            org_name: $("setOrgName").value.trim(),
+            public_url: $("setPublicUrl").value.trim(),
+            contact_email: $("setContactEmail").value.trim(),
+            repo_url: $("setRepoUrl").value.trim(),
+            default_retention_days: Number($("setRetentionDays").value) || 30,
+            key_reveal_hours: Number($("setKeyRevealHours").value) || 48,
+          }),
+        });
+        applyPublicConfig(updated);
+        showToast("Налаштування інстансу збережено");
+      } catch (err) {
+        showToast(err.message);
+      }
     });
 
     $("changePasswordForm").addEventListener("submit", async (e) => {

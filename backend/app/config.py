@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "TraceBox"
-    app_version: str = "0.2.0"
+    app_version: str = "0.3.0"
     app_env: str = "development"
     app_host: str = "127.0.0.1"
     app_port: int = 8090
@@ -31,7 +31,15 @@ class Settings(BaseSettings):
     max_event_body_bytes: int = 262_144  # 256 KB
     default_retention_days: int = 30
     default_rate_limit_rpm: int = 120
+    key_reveal_hours: int = 48
     retention_interval_hours: int = 6
+
+    # Instance branding & legal defaults (all editable at runtime via Admin -> Settings)
+    instance_name: str = "TraceBox"
+    public_url: str = ""
+    org_name: str = "TraceBox Self-Hosted"
+    contact_email: str = ""
+    repo_url: str = ""
 
     ui_allowed_origins: str = ""
 

@@ -26,18 +26,35 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/app.css?v=0.2.0" />
+  <link rel="stylesheet" href="/static/css/app.css?v=0.3.0" />
 </head>
 <body>
+  <!-- PWA Install Top Banner (full-width header banner with "Пізніше") -->
+  <div id="pwaInstallBanner" class="pwa-install-banner hidden" role="region" aria-label="Встановлення додатка">
+    <div class="pwa-install-inner">
+      <div class="pwa-install-content">
+        <img src="/static/icons/icon-192.png" alt="TraceBox" class="pwa-install-logo" width="42" height="42" />
+        <div class="pwa-install-text">
+          <div class="pwa-install-title">Встановити додаток <span class="js-brand-name">TraceBox</span></div>
+          <div class="pwa-install-desc">Зручний мобільний вигляд та швидкий доступ без браузера</div>
+        </div>
+      </div>
+      <div class="pwa-install-actions">
+        <button id="pwaInstallBtn" class="btn-pwa-install" type="button">Встановити</button>
+        <button id="pwaDismissBtn" class="btn-pwa-dismiss" type="button">Пізніше</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Login Screen -->
   <section id="loginView" class="login-shell hidden">
     <div class="login-wrapper">
       <div class="login-card">
         <div class="login-brand">
-          <img src="/static/icons/logo.svg" alt="TraceBox" width="46" height="46" />
+          <img src="/static/icons/logo.svg" alt="TraceBox" width="48" height="48" />
           <div>
-            <h1>TraceBox</h1>
-            <p class="muted">Self-hosted error tracker · v0.2.0</p>
+            <h1 class="js-brand-name">TraceBox</h1>
+            <p class="muted">Self-hosted error tracker · <span class="js-app-version">v0.3.0</span></p>
           </div>
         </div>
         <form id="loginForm" class="form-stack">
@@ -58,40 +75,79 @@
         </form>
       </div>
       <footer class="app-footer login-footer">
-        <div class="footer-links">
-          <a href="/license" target="_blank" rel="noopener">Ліцензія MIT</a>
-          <span>·</span>
-          <a href="/privacy" target="_blank" rel="noopener">Конфіденційність</a>
-          <span>·</span>
-          <a href="/terms" target="_blank" rel="noopener">Умови використання</a>
-          <span>·</span>
-          <a href="https://github.com/JhonDoelMe/TraceBox" target="_blank" rel="noopener">GitHub</a>
+        <div class="footer-container">
+          <div class="footer-links js-legal-links">
+            <a href="/license" target="_blank" rel="noopener">📜 Ліцензія MIT</a>
+            <span class="footer-dot">•</span>
+            <a href="/privacy" target="_blank" rel="noopener">🔒 Конфіденційність</a>
+            <span class="footer-dot">•</span>
+            <a href="/terms" target="_blank" rel="noopener">📄 Умови використання</a>
+          </div>
+          <div class="footer-copy js-footer-copy">© TraceBox Self-Hosted, 2026</div>
         </div>
-        <div class="footer-copy">© MAXI-UA LLC, 2026 · <a href="mailto:maxiuallc@gmail.com">maxiuallc@gmail.com</a></div>
       </footer>
     </div>
   </section>
 
+  <!-- Mobile Slide-Out Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="mobileDrawer" class="mobile-drawer hidden" aria-label="Мобільне меню">
+    <div class="drawer-header">
+      <div class="drawer-brand">
+        <img src="/static/icons/logo.svg" alt="TraceBox" width="28" height="28" />
+        <strong class="js-brand-name">TraceBox</strong>
+        <span class="version-chip js-app-version">v0.3.0</span>
+      </div>
+      <button id="drawerCloseBtn" class="icon-btn" type="button" aria-label="Закрити меню">✕</button>
+    </div>
+    <div class="drawer-user-card">
+      <span class="muted">Обліковий запис</span>
+      <strong id="drawerUserLabel">—</strong>
+    </div>
+    <nav class="drawer-nav">
+      <button class="drawer-item active" data-tab="issues">🐞 Помилки</button>
+      <button class="drawer-item" data-tab="projects">🔑 Проєкти та ключі</button>
+      <button class="drawer-item js-admin-only hidden" data-tab="settings">⚙️ Налаштування</button>
+      <button class="drawer-item" data-tab="profile">👤 Профіль</button>
+    </nav>
+    <div class="drawer-section">
+      <div class="muted" style="margin-bottom: 8px;">Тема оформлення</div>
+      <div class="theme-segmented" id="drawerThemeGroup">
+        <button type="button" class="pill" data-theme-set="auto">🌓 Авто</button>
+        <button type="button" class="pill" data-theme-set="dark">🌙 Темна</button>
+        <button type="button" class="pill" data-theme-set="light">☀️ Світла</button>
+      </div>
+    </div>
+    <div class="drawer-footer">
+      <button id="drawerLogoutBtn" class="btn btn-danger btn-full" type="button">Вийти з системи</button>
+    </div>
+  </aside>
+
   <!-- Main App Shell -->
   <div id="appShell" class="app-shell hidden">
-    <header class="topbar">
-      <div class="topbar-left">
-        <a href="#issues" class="brand-link" id="brandHomeLink">
-          <img src="/static/icons/logo.svg" alt="TraceBox" width="28" height="28" />
-          <span class="brand-name">TraceBox</span>
-          <span class="version-chip">v0.2.0</span>
-        </a>
-        <nav class="nav-tabs" aria-label="Основна навігація">
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="header-left">
+          <button id="mobileMenuBtn" class="icon-btn mobile-only" type="button" aria-label="Відкрити меню">☰</button>
+          <a href="#issues" class="brand-link" id="brandHomeLink">
+            <img src="/static/icons/logo.svg" alt="TraceBox" width="28" height="28" />
+            <span class="brand-name js-brand-name">TraceBox</span>
+            <span class="version-chip js-app-version">v0.3.0</span>
+          </a>
+        </div>
+
+        <nav class="nav-tabs desktop-only" aria-label="Основна навігація">
           <button class="nav-tab active" data-tab="issues">Помилки</button>
           <button class="nav-tab" data-tab="projects">Проєкти та ключі</button>
+          <button class="nav-tab js-admin-only hidden" data-tab="settings">Налаштування</button>
           <button class="nav-tab" data-tab="profile">Профіль</button>
         </nav>
-      </div>
-      <div class="topbar-right">
-        <button id="pwaInstallBtn" class="btn btn-secondary btn-sm hidden" title="Встановити як додаток">📲 Встановити</button>
-        <span id="currentUserBadge" class="user-pill"></span>
-        <button id="themeToggleBtn" class="btn btn-ghost btn-sm" title="Режим теми: Авто / Темна / Світла">🌓 Авто</button>
-        <button id="logoutBtn" class="btn btn-ghost btn-sm">Вийти</button>
+
+        <div class="header-right">
+          <span id="currentUserBadge" class="user-pill desktop-only"></span>
+          <button id="themeToggleBtn" class="btn btn-ghost btn-sm" type="button" title="Змінити тему">🌓</button>
+          <button id="logoutBtn" class="btn btn-ghost btn-sm desktop-only" type="button">Вийти</button>
+        </div>
       </div>
     </header>
 
@@ -118,30 +174,35 @@
           </div>
         </div>
 
+        <!-- Centered Balanced Filter Toolbar -->
         <div class="toolbar">
-          <select id="filterProject" class="input-sm">
-            <option value="">Усі проєкти</option>
-          </select>
           <div class="status-pills" id="filterStatusGroup">
-            <button class="pill active" data-status="unresolved">Відкриті</button>
-            <button class="pill" data-status="resolved">Вирішені</button>
-            <button class="pill" data-status="ignored">Ігноровані</button>
-            <button class="pill" data-status="all">Усі</button>
+            <button type="button" class="pill active" data-status="unresolved">Відкриті</button>
+            <button type="button" class="pill" data-status="resolved">Вирішені</button>
+            <button type="button" class="pill" data-status="ignored">Ігноровані</button>
+            <button type="button" class="pill" data-status="all">Усі</button>
           </div>
-          <select id="filterLevel" class="input-sm">
-            <option value="">Рівень: усі</option>
-            <option value="fatal">fatal</option>
-            <option value="error">error</option>
-            <option value="warning">warning</option>
-            <option value="info">info</option>
-          </select>
-          <select id="filterSort" class="input-sm">
-            <option value="last_seen">Сорт: останні</option>
-            <option value="events_count">Сорт: найчастіші</option>
-            <option value="first_seen">Сорт: нові</option>
-          </select>
-          <input id="filterQuery" class="input-sm search-input" type="search" placeholder="Пошук по заголовку або файлу..." />
-          <button id="refreshIssuesBtn" class="btn btn-secondary btn-sm">↻ Оновити</button>
+          <div class="toolbar-selects">
+            <select id="filterProject" class="input-sm">
+              <option value="">Усі проєкти</option>
+            </select>
+            <select id="filterLevel" class="input-sm">
+              <option value="">Рівень: усі</option>
+              <option value="fatal">fatal</option>
+              <option value="error">error</option>
+              <option value="warning">warning</option>
+              <option value="info">info</option>
+            </select>
+            <select id="filterSort" class="input-sm">
+              <option value="last_seen">Сорт: останні</option>
+              <option value="events_count">Сорт: найчастіші</option>
+              <option value="first_seen">Сорт: нові</option>
+            </select>
+          </div>
+          <div class="toolbar-search-row">
+            <input id="filterQuery" class="input-sm search-input" type="search" placeholder="Пошук по заголовку або файлу..." />
+            <button id="refreshIssuesBtn" class="btn btn-secondary btn-sm" type="button">↻ Оновити</button>
+          </div>
         </div>
 
         <!-- Bulk Actions Bar -->
@@ -151,10 +212,10 @@
             <span id="bulkSelectedLabel">Вибрано: 0</span>
           </label>
           <div class="bulk-actions">
-            <button class="btn btn-success btn-sm" data-bulk="resolve">✓ Вирішити</button>
-            <button class="btn btn-secondary btn-sm" data-bulk="ignore">Ігнорувати</button>
-            <button class="btn btn-secondary btn-sm" data-bulk="reopen">Перевідкрити</button>
-            <button id="bulkDeleteBtn" class="btn btn-danger btn-sm hidden" data-bulk="delete">Видалити</button>
+            <button type="button" class="btn btn-success btn-sm" data-bulk="resolve">✓ Вирішити</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="ignore">Ігнорувати</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="reopen">Перевідкрити</button>
+            <button type="button" id="bulkDeleteBtn" class="btn btn-danger btn-sm hidden" data-bulk="delete">Видалити</button>
           </div>
         </div>
 
@@ -165,18 +226,17 @@
       <!-- Issue Detail View -->
       <section id="issueDetailView" class="tab-panel hidden">
         <div class="detail-top-bar">
-          <button id="backToIssuesBtn" class="btn btn-ghost btn-sm">← Назад до списку</button>
+          <button id="backToIssuesBtn" class="btn btn-ghost btn-sm" type="button">← Назад до списку</button>
           <div class="detail-actions">
-            <button id="copyAiReportBtn" class="btn btn-secondary btn-sm">📋 Звіт для AI</button>
-            <button id="btnResolveIssue" class="btn btn-success btn-sm">✓ Вирішити</button>
-            <button id="btnIgnoreIssue" class="btn btn-secondary btn-sm">Ігнорувати</button>
-            <button id="btnReopenIssue" class="btn btn-secondary btn-sm hidden">Перевідкрити</button>
-            <button id="btnDeleteIssue" class="btn btn-danger btn-sm hidden">Видалити</button>
+            <button id="copyAiReportBtn" class="btn btn-secondary btn-sm" type="button">📋 Звіт для AI</button>
+            <button id="btnResolveIssue" class="btn btn-success btn-sm" type="button">✓ Вирішити</button>
+            <button id="btnIgnoreIssue" class="btn btn-secondary btn-sm" type="button">Ігнорувати</button>
+            <button id="btnReopenIssue" class="btn btn-secondary btn-sm hidden" type="button">Перевідкрити</button>
+            <button id="btnDeleteIssue" class="btn btn-danger btn-sm hidden" type="button">Видалити</button>
           </div>
         </div>
         <div id="issueDetailContent"></div>
 
-        <!-- Notes / Comments Card -->
         <div class="card" style="margin-top: 14px;">
           <div class="card-header">
             <h2>Нотатки та історія розбору</h2>
@@ -201,8 +261,8 @@
             <div id="createProjectBox" class="divider-top hidden">
               <h3>Новий проєкт</h3>
               <form id="createProjectForm" class="form-grid">
-                <input id="projName" type="text" placeholder="Назва (напр. SD-GEN016)" required />
-                <input id="projSlug" type="text" placeholder="Slug (напр. sd-gen016)" required />
+                <input id="projName" type="text" placeholder="Назва проєкту (напр. My Backend)" required />
+                <input id="projSlug" type="text" placeholder="Slug (напр. my-backend)" required />
                 <select id="projPlatform">
                   <option value="python">Python / FastAPI</option>
                   <option value="javascript">JavaScript / Web</option>
@@ -218,15 +278,15 @@
           <div class="card">
             <div class="card-header">
               <h2 id="keysPanelTitle">API-ключі проєкту</h2>
-              <button id="sendTestEventBtn" class="btn btn-secondary btn-sm hidden" title="Надіслати тестову помилку в цей проєкт">🧪 Тестова помилка</button>
+              <button id="sendTestEventBtn" class="btn btn-secondary btn-sm hidden" type="button" title="Надіслати тестову помилку в цей проєкт">🧪 Тестова помилка</button>
             </div>
             <div id="newKeyBanner" class="secret-banner hidden"></div>
             <div id="keysList" class="stack-sm">
-              <p class="muted">Оберіть проєкт ліворуч, щоб переглянути або створити API-ключі.</p>
+              <p class="muted">Оберіть проєкт, щоб переглянути або створити API-ключі.</p>
             </div>
             <div id="createKeyBox" class="divider-top hidden">
               <h3>Згенерувати API-ключ</h3>
-              <p class="muted" style="margin-bottom: 10px;">Ключ можна переглядати й копіювати протягом <strong>48 годин</strong> після створення, після чого його зашифроване прев'ю автоматично знищується.</p>
+              <p class="muted" style="margin-bottom: 10px;">Новий або оновлений ключ можна переглядати й копіювати протягом <strong class="js-reveal-hours">48</strong> год, після чого зашифроване прев'ю автоматично знищується.</p>
               <form id="createKeyForm" class="form-grid">
                 <input id="keyLabel" type="text" placeholder="Мітка (напр. backend-prod)" required />
                 <select id="keyType">
@@ -243,16 +303,65 @@
             <div id="quickstartBox" class="divider-top hidden">
               <div class="card-header" style="margin-bottom: 8px;">
                 <h3 style="margin: 0;">Швидке підключення (Quickstart)</h3>
-                <button id="copySnippetBtn" class="btn btn-ghost btn-sm">📋 Копіювати</button>
+                <button id="copySnippetBtn" class="btn btn-ghost btn-sm" type="button">📋 Копіювати</button>
               </div>
               <div class="status-pills" id="quickstartTabs" style="margin-bottom: 10px;">
-                <button class="pill active" data-lang="python">Python / FastAPI</button>
-                <button class="pill" data-lang="js">JavaScript / PWA</button>
-                <button class="pill" data-lang="curl">cURL</button>
+                <button type="button" class="pill active" data-lang="python">Python / FastAPI</button>
+                <button type="button" class="pill" data-lang="js">JavaScript / PWA</button>
+                <button type="button" class="pill" data-lang="curl">cURL</button>
               </div>
               <pre id="quickstartCode" class="json-block"></pre>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- Instance Settings View (Admin ONLY, Zero-Hardcode) -->
+      <section id="tabSettings" class="tab-panel hidden">
+        <div class="card" style="max-width: 760px; margin: 0 auto;">
+          <div class="card-header">
+            <h2>⚙️ Налаштування інстансу</h2>
+          </div>
+          <p class="muted" style="margin-bottom: 14px;">Усі назви, адреси, контакти та політики зберігаються в БД — жодних зашитих доменів у коді. Зміни застосовуються миттєво без перезапуску.</p>
+          <form id="instanceSettingsForm" class="form-stack">
+            <div class="two-col-compact">
+              <label class="field">
+                <span>Назва сервісу</span>
+                <input id="setInstanceName" type="text" maxlength="80" placeholder="TraceBox" required />
+              </label>
+              <label class="field">
+                <span>Організація / Автор у футері та політиках</span>
+                <input id="setOrgName" type="text" maxlength="120" placeholder="My Company LLC" required />
+              </label>
+            </div>
+            <label class="field">
+              <span>Публічний URL інстансу (порожньо = автовизначення з браузера)</span>
+              <input id="setPublicUrl" type="url" maxlength="255" placeholder="https://tracebox.example.com" />
+            </label>
+            <div class="two-col-compact">
+              <label class="field">
+                <span>Контактний Email (необов'язково)</span>
+                <input id="setContactEmail" type="email" maxlength="120" placeholder="admin@example.com" />
+              </label>
+              <label class="field">
+                <span>URL репозиторію (необов'язково)</span>
+                <input id="setRepoUrl" type="url" maxlength="255" placeholder="https://github.com/org/TraceBox" />
+              </label>
+            </div>
+            <div class="two-col-compact">
+              <label class="field">
+                <span>Зберігання подій за замовчуванням (днів)</span>
+                <input id="setRetentionDays" type="number" min="1" max="365" value="30" required />
+              </label>
+              <label class="field">
+                <span>Вікно перегляду нових API-ключів (годин, 1–168)</span>
+                <input id="setKeyRevealHours" type="number" min="1" max="168" value="48" required />
+              </label>
+            </div>
+            <div>
+              <button type="submit" class="btn btn-primary">💾 Зберегти налаштування</button>
+            </div>
+          </form>
         </div>
       </section>
 
@@ -294,31 +403,31 @@
       </section>
     </main>
 
-    <!-- Mature Footer -->
+    <!-- Centered Mature Footer (with safe-area-inset-bottom) -->
     <footer class="app-footer">
-      <div class="footer-inner">
-        <div class="footer-brand">
-          <img src="/static/icons/logo.svg" alt="TraceBox" width="18" height="18" />
-          <strong>TraceBox</strong>
-          <span class="muted">v0.2.0</span>
+      <div class="footer-container">
+        <div class="server-status-card">
+          <span class="status-metric">
+            <span class="status-pulse-dot" aria-hidden="true"></span>
+            <strong class="js-brand-name">TraceBox</strong>
+            <span class="version-chip js-app-version">v0.3.0</span>
+          </span>
+          <span class="footer-dot">•</span>
+          <span class="status-metric muted">Self-Hosted Error Tracker</span>
         </div>
-        <div class="footer-links">
+        <div class="footer-links js-legal-links">
           <a href="/license" target="_blank" rel="noopener">📜 Ліцензія MIT</a>
-          <span>·</span>
+          <span class="footer-dot">•</span>
           <a href="/privacy" target="_blank" rel="noopener">🔒 Конфіденційність</a>
-          <span>·</span>
+          <span class="footer-dot">•</span>
           <a href="/terms" target="_blank" rel="noopener">📄 Умови використання</a>
-          <span>·</span>
-          <a href="https://github.com/JhonDoelMe/TraceBox" target="_blank" rel="noopener">🐙 GitHub</a>
         </div>
-        <div class="footer-copy">
-          Створено <strong>MAXI-UA LLC</strong>, 2026 · <a href="mailto:maxiuallc@gmail.com">maxiuallc@gmail.com</a>
-        </div>
+        <div class="footer-copy js-footer-copy">© TraceBox Self-Hosted, 2026</div>
       </div>
     </footer>
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/app.js?v=0.2.0"></script>
+  <script src="/static/js/app.js?v=0.3.0"></script>
 </body>
 </html>

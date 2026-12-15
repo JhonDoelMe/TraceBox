@@ -142,6 +142,13 @@ class ApiKeyCreateRequest(BaseModel):
     rate_limit_rpm: int = Field(default=120, ge=1, le=10000)
 
 
+class ApiKeyUpdateRequest(BaseModel):
+    label: str | None = Field(default=None, min_length=1, max_length=80)
+    key_type: KeyType | None = None
+    allowed_origins: str | None = Field(default=None, max_length=1024)
+    rate_limit_rpm: int | None = Field(default=None, ge=1, le=10000)
+
+
 class ApiKeyResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -281,3 +288,24 @@ class IssueNoteResponse(BaseModel):
     author_username: str
     body: str
     created_at: datetime
+
+
+class InstanceSettingsResponse(BaseModel):
+    instance_name: str
+    version: str
+    public_url: str
+    org_name: str
+    contact_email: str
+    repo_url: str
+    default_retention_days: int
+    key_reveal_hours: int
+
+
+class InstanceSettingsUpdateRequest(BaseModel):
+    instance_name: str | None = Field(default=None, min_length=1, max_length=80)
+    public_url: str | None = Field(default=None, max_length=255)
+    org_name: str | None = Field(default=None, min_length=1, max_length=120)
+    contact_email: str | None = Field(default=None, max_length=120)
+    repo_url: str | None = Field(default=None, max_length=255)
+    default_retention_days: int | None = Field(default=None, ge=1, le=365)
+    key_reveal_hours: int | None = Field(default=None, ge=1, le=168)

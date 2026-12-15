@@ -5,10 +5,10 @@
  *   <script src="/js/tracebox.js"></script>
  *   <script>
  *     TraceBox.init({
- *       url: "https://fix.sdgen.pp.ua",
+ *       url: "https://tracebox.example.com",
  *       apiKey: "tbx_...",
  *       environment: "production",
- *       release: "6.6.4"
+ *       release: "1.0.0"
  *     });
  *   </script>
  */

@@ -89,7 +89,7 @@ async def test_projects_keys_and_issues_end_to_end(
     r_proj = await client.post(
         "/api/v1/projects",
         headers=headers,
-        json={"name": "SD-GEN016", "slug": "sd-gen016", "platform": "python", "retention_days": 45},
+        json={"name": "Demo App", "slug": "demo-app", "platform": "python", "retention_days": 45},
     )
     assert r_proj.status_code == 201
     proj_id = r_proj.json()["id"]
@@ -133,7 +133,7 @@ async def test_projects_keys_and_issues_end_to_end(
     body = r_list.json()
     assert body["total"] == 1
     assert body["items"][0]["events_count"] == 2
-    assert body["items"][0]["project_slug"] == "sd-gen016"
+    assert body["items"][0]["project_slug"] == "demo-app"
 
     # 5. Fetch issue detail + sparkline + events list
     r_det = await client.get(f"/api/v1/issues/{issue_id}", headers=headers)

@@ -12,9 +12,10 @@ from fastapi.staticfiles import StaticFiles
 
 from app.config import Settings, get_settings
 from app.database import dispose_engine, get_session_factory, init_db_engine
-from app.routers import auth, health, ingest, issues, legal, projects
+from app.routers import auth, health, ingest, issues, legal, projects, settings as settings_router
 from app.services.bootstrap import ensure_initial_admin
 from app.services.retention import purge_expired_events
+from app.services.settings import load_instance_settings
 
 logger = logging.getLogger("tracebox")
 
@@ -46,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         factory = get_session_factory()
         async with factory() as session:
             await ensure_initial_admin(session, cfg)
+            await load_instance_settings(session)
 
         retention_task = asyncio.create_task(_retention_loop(cfg.retention_interval_hours))
         try:
@@ -76,6 +78,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(auth.router)
     app.include_router(projects.router)
     app.include_router(issues.router)
+    app.include_router(settings_router.router)
     app.include_router(legal.router)
 
     if FRONTEND_DIR.is_dir():

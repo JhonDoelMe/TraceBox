@@ -1,21 +1,21 @@
 # TraceBox
 
-Легкий, автономний self-hosted сервіс для відстеження помилок (**FastAPI + SQLite WAL + Vanilla JS**).  
-Створений як незалежна альтернатива важкому Sentry: ~60–100 МБ RAM, один Docker-контейнер, нуль зовнішніх БД.
+Легкий, універсальний self-hosted сервіс для відстеження помилок (**FastAPI + SQLite WAL + PWA Web UI**).  
+Створений як незалежна альтернатива важкому Sentry: ~60–100 МБ RAM, один Docker-контейнер, нуль зовнішніх БД, жодних жорстко зашитих доменів — усі параметри налаштовуються через веб-інтерфейс або `.env`.
 
 ## Можливості
-- **Мультипроєктність і API-ключі (`tbx_...`):** окремі ключі для бекенду (`server`) та браузера (`browser` із перевіркою `allowed_origins`), rate-limit на ключ, одноразовий показ ключа (у БД лише SHA-256 хеш).
+- **Універсальність (Zero-Hardcode):** назва інстансу, публічний URL, організація, email, посилання на репозиторій, строк зберігання подій та вікно перегляду ключів редагуються в **Налаштуваннях** (зберігаються в БД).
+- **Мультипроєктність і API-ключі (`tbx_...`):** окремі ключі `server` та `browser` (з `allowed_origins`), rate-limit на ключ, 48-годинне зашифроване вікно перегляду й копіювання, ротація ключа в 1 клік, редагування параметрів і ручне блокування прев'ю.
 - **Групування та регресії:** детермінований SHA-256 fingerprinting по стектрейсу або нормалізованому повідомленню; автоматичне перевідкриття `resolved` → `unresolved` з міткою `REGRESSION`.
-- **Безпека:** рекурсивне маскування паролів/токенів/кук (`[REDACTED]`), fail-closed перевірка секретів у `APP_ENV=production`, вимкнення `/docs` у production, захист від брутфорсу, реєстрація користувачів виключно адміном.
-- **Веб-інтерфейс:** темна/світла автотема, фільтри, 24-годинний SVG-графік, Stack Trace з виділенням `in_app` фреймів, навігація між подіями та кнопка **«📋 Копіювати звіт для AI»**.
-- **Автоочищення:** фонове видалення подій старше `retention_days` для кожного проєкту.
+- **Безпека:** рекурсивне маскування паролів/токенів/кук (`[REDACTED]`), fail-closed перевірка секретів у `APP_ENV=production`, вимкнення `/docs` у production, захист від брутфорсу, створення користувачів виключно адміном.
+- **Веб-інтерфейс + PWA:** 3-режимна тема (`Авто` / `Темна` / `Світла`), адаптивна мобільна версія з боковим меню, банер встановлення PWA з опцією «Пізніше», KPI-дашборд, масові дії, нотатки в Issue, 24-годинний SVG-графік, Stack Trace, `Copy as cURL`, «Звіт для AI», Quickstart-сніпети та публічні сторінки `/license`, `/privacy`, `/terms`.
 - **Власні мікро-SDK (0 залежностей):** `sdk/python/tracebox.py` та `sdk/js/tracebox.js`.
 
 ---
 
-## Деплой на VPS (`/opt/tracebox`)
+## Деплой на VPS
 
-1. Клонуйте репозиторій в окрему папку:
+1. Клонуйте репозиторій:
    ```bash
    git clone <repo-url> /opt/tracebox
    cd /opt/tracebox
@@ -35,39 +35,26 @@
    ```
 4. Перевірте локальний хелсчек:
    ```bash
-   curl -s http://127.0.0.1:8090/health/ready
+   curl -s http://127.0.0.1:8095/health/ready
    ```
-5. Підключіть Nginx із [deploy/nginx-fix.sdgen.pp.ua.conf](deploy/nginx-fix.sdgen.pp.ua.conf) та випустіть сертифікат:
-   ```bash
-   sudo cp deploy/nginx-fix.sdgen.pp.ua.conf /etc/nginx/sites-available/fix.sdgen.pp.ua
-   sudo ln -s /etc/nginx/sites-available/fix.sdgen.pp.ua /etc/nginx/sites-enabled/
-   sudo nginx -t && sudo systemctl reload nginx
-   sudo certbot --nginx -d fix.sdgen.pp.ua
-   ```
+5. Налаштуйте reverse proxy (Nginx / Caddy / Cloudflare) за шаблоном [deploy/nginx.conf.example](deploy/nginx.conf.example).
 
 ---
 
 ## Підключення мікро-SDK
 
 ### Python / FastAPI (`sdk/python/tracebox.py`)
-Скопіюйте `sdk/python/tracebox.py` у свій проєкт:
 ```python
+import os
 import tracebox
 
 tracebox.init(
-    url="https://fix.sdgen.pp.ua",
+    url=os.getenv("TRACEBOX_URL", "https://tracebox.example.com"),
     api_key=os.getenv("TRACEBOX_API_KEY", ""),
     environment="production",
-    release="6.6.4",
+    release="1.0.0",
 )
 tracebox.install_fastapi(app)
-```
-Ручна відправка:
-```python
-try:
-    ...
-except Exception as exc:
-    tracebox.capture_exception(exc, tags={"module": "fuel"})
 ```
 
 ### JavaScript / PWA / Capacitor (`sdk/js/tracebox.js`)
@@ -75,10 +62,10 @@ except Exception as exc:
 <script src="/js/tracebox.js"></script>
 <script>
   TraceBox.init({
-    url: "https://fix.sdgen.pp.ua",
+    url: "https://tracebox.example.com",
     apiKey: "tbx_...",
     environment: "production",
-    release: "6.6.4"
+    release: "1.0.0"
   });
 </script>
 ```
@@ -94,5 +81,5 @@ python -m venv .venv
 pip install -r requirements.txt
 alembic upgrade head
 pytest -v
-uvicorn app.main:app --reload --port 8090
+uvicorn app.main:app --reload --port 8095
 ```

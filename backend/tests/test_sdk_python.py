@@ -21,10 +21,10 @@ def test_python_sdk_captures_valid_ingest_payload(monkeypatch: pytest.MonkeyPatc
     sent: list[dict[str, Any]] = []
 
     tracebox.init(
-        url="https://fix.sdgen.pp.ua",
+        url="https://tracebox.example.com",
         api_key="tbx_test_key_1234567890",
         environment="staging",
-        release="6.6.4",
+        release="1.0.0",
     )
     assert tracebox._client is not None
     monkeypatch.setattr(tracebox._client, "_send", lambda payload: sent.append(payload))
@@ -42,7 +42,7 @@ def test_python_sdk_captures_valid_ingest_payload(monkeypatch: pytest.MonkeyPatc
     validated = IngestEventRequest.model_validate(sent[0])
     assert validated.exception_type == "ValueError"
     assert validated.environment == "staging"
-    assert validated.release == "6.6.4"
+    assert validated.release == "1.0.0"
     assert validated.stacktrace and len(validated.stacktrace) >= 1
     assert validated.stacktrace[-1].in_app is True
 
@@ -51,7 +51,7 @@ async def test_python_sdk_fastapi_middleware_captures_and_redacts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     sent: list[dict[str, Any]] = []
-    tracebox.init(url="https://fix.sdgen.pp.ua", api_key="tbx_test_key_1234567890")
+    tracebox.init(url="https://tracebox.example.com", api_key="tbx_test_key_1234567890")
     assert tracebox._client is not None
     monkeypatch.setattr(tracebox._client, "_send", lambda payload: sent.append(payload))
 

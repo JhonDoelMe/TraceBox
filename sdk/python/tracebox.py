@@ -4,10 +4,10 @@ Copy this single file into any Python/FastAPI project and initialize once on sta
 
     import tracebox
     tracebox.init(
-        url="https://fix.sdgen.pp.ua",
+        url="https://tracebox.example.com",
         api_key="tbx_...",
         environment="production",
-        release="6.6.4",
+        release="1.0.0",
     )
     tracebox.install_fastapi(app)
 """

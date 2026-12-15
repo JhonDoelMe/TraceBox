@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+from typing import Any
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.config import Settings, get_settings
+from app.models import InstanceSetting, utcnow
+
+ALLOWED_SETTING_KEYS: frozenset[str] = frozenset(
+    {
+        "instance_name",
+        "public_url",
+        "org_name",
+        "contact_email",
+        "repo_url",
+        "default_retention_days",
+        "key_reveal_hours",
+    }
+)
+
+_runtime_cache: dict[str, str] = {}
+
+
+def reset_settings_cache() -> None:
+    _runtime_cache.clear()
+
+
+async def load_instance_settings(db: AsyncSession) -> dict[str, str]:
+    rows = (await db.execute(select(InstanceSetting))).scalars().all()
+    _runtime_cache.clear()
+    for row in rows:
+        if row.key in ALLOWED_SETTING_KEYS:
+            _runtime_cache[row.key] = row.value
+    return dict(_runtime_cache)
+
+
+async def save_instance_settings(db: AsyncSession, updates: dict[str, Any]) -> dict[str, Any]:
+    now = utcnow()
+    for key, raw_val in updates.items():
+        if key not in ALLOWED_SETTING_KEYS or raw_val is None:
+            continue
+        str_val = str(raw_val).strip()
+        if key in ("public_url", "repo_url"):
+            str_val = str_val.rstrip("/")
+        existing = (
+            await db.execute(select(InstanceSetting).where(InstanceSetting.key == key))
+        ).scalar_one_or_none()
+        if existing is None:
+            db.add(InstanceSetting(key=key, value=str_val, updated_at=now))
+        else:
+            existing.value = str_val
+            existing.updated_at = now
+        _runtime_cache[key] = str_val
+
+    await db.commit()
+    return get_effective_settings()
+
+
+def _effective_str(key: str, fallback: str) -> str:
+    if key in _runtime_cache:
+        return _runtime_cache[key]
+    return fallback
+
+
+def _effective_int(key: str, fallback: int, *, min_val: int, max_val: int) -> int:
+    raw = _runtime_cache.get(key)
+    if raw is not None and raw != "":
+        try:
+            parsed = int(raw)
+            return max(min_val, min(max_val, parsed))
+        except ValueError:
+            pass
+    return max(min_val, min(max_val, fallback))
+
+
+def get_effective_settings(settings: Settings | None = None) -> dict[str, Any]:
+    cfg = settings or get_settings()
+    return {
+        "instance_name": _effective_str("instance_name", cfg.instance_name) or "TraceBox",
+        "version": cfg.app_version,
+        "public_url": _effective_str("public_url", cfg.public_url).rstrip("/"),
+        "org_name": _effective_str("org_name", cfg.org_name) or "TraceBox Self-Hosted",
+        "contact_email": _effective_str("contact_email", cfg.contact_email),
+        "repo_url": _effective_str("repo_url", cfg.repo_url).rstrip("/"),
+        "default_retention_days": _effective_int(
+            "default_retention_days", cfg.default_retention_days, min_val=1, max_val=365
+        ),
+        "key_reveal_hours": _effective_int(
+            "key_reveal_hours", cfg.key_reveal_hours, min_val=1, max_val=168
+        ),
+    }

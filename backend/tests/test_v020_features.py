@@ -73,6 +73,27 @@ async def test_api_key_48h_reveal_lock_and_expiry(
     rev_after_lock = await client.get(f"/api/v1/projects/{pid}/keys/{k1['id']}/reveal", headers=headers)
     assert rev_after_lock.status_code == 410
 
+    # Rotate key in-place -> opens fresh 48h reveal window with new raw_key
+    rot = await client.post(f"/api/v1/projects/{pid}/keys/{k1['id']}/rotate", headers=headers)
+    assert rot.status_code == 200
+    rot_body = rot.json()
+    assert rot_body["raw_key"] != k1["raw_key"]
+    assert rot_body["can_reveal"] is True
+
+    rev_after_rot = await client.get(f"/api/v1/projects/{pid}/keys/{k1['id']}/reveal", headers=headers)
+    assert rev_after_rot.status_code == 200
+    assert rev_after_rot.json()["raw_key"] == rot_body["raw_key"]
+
+    # Update key type server <-> browser in-place
+    upd = await client.patch(
+        f"/api/v1/projects/{pid}/keys/{k1['id']}",
+        headers=headers,
+        json={"key_type": "browser", "allowed_origins": "https://app.example.com"},
+    )
+    assert upd.status_code == 200
+    assert upd.json()["key_type"] == "browser"
+    assert upd.json()["allowed_origins"] == "https://app.example.com"
+
     # Simulate expiry (> 48h) for k2 and verify retention + reveal 410
     db_k2 = (await db_session.execute(select(ApiKey).where(ApiKey.id == k2["id"]))).scalar_one()
     db_k2.reveal_until = datetime.now(timezone.utc) - timedelta(minutes=1)
@@ -164,13 +185,42 @@ async def test_kpi_stats_test_event_bulk_actions_and_notes(
     assert bulk_del.json()["affected"] == 1
 
 
-async def test_pwa_and_legal_public_routes(client: httpx.AsyncClient) -> None:
+async def test_pwa_and_legal_public_routes(
+    client: httpx.AsyncClient,
+    db_session: AsyncSession,
+    test_settings: Settings,
+) -> None:
+    headers = await _admin_headers(client, db_session, test_settings)
+
+    # Update instance settings dynamically in DB (zero-hardcode)
+    upd = await client.put(
+        "/api/v1/settings",
+        headers=headers,
+        json={
+            "instance_name": "AcmeTrace",
+            "org_name": "Acme Corp",
+            "public_url": "https://errors.acme.example",
+            "contact_email": "ops@acme.example",
+            "repo_url": "https://git.acme.example/tracebox",
+            "default_retention_days": 45,
+            "key_reveal_hours": 24,
+        },
+    )
+    assert upd.status_code == 200
+    assert upd.json()["org_name"] == "Acme Corp"
+
+    pub = await client.get("/api/v1/public-config")
+    assert pub.status_code == 200
+    assert pub.json()["instance_name"] == "AcmeTrace"
+    assert pub.json()["key_reveal_hours"] == 24
+
     for path, needle in [
         ("/manifest.json", "TraceBox"),
-        ("/sw.js", "tracebox-v0.2.0"),
+        ("/sw.js", "tracebox-v0.3.0"),
         ("/license", "MIT License"),
-        ("/privacy", "MAXI-UA LLC"),
-        ("/terms", "MAXI-UA LLC"),
+        ("/privacy", "Acme Corp"),
+        ("/privacy", "ops@acme.example"),
+        ("/terms", "Acme Corp"),
     ]:
         resp = await client.get(path)
         assert resp.status_code == 200, path

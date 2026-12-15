@@ -15,6 +15,7 @@ from app.schemas import (
     ApiKeyCreateRequest,
     ApiKeyResponse,
     ApiKeyRevealResponse,
+    ApiKeyUpdateRequest,
     Breadcrumb,
     IngestEventRequest,
     IngestEventResponse,
@@ -25,11 +26,11 @@ from app.schemas import (
 )
 from app.services.ingest import ingest_event
 from app.services.security import (
-    API_KEY_REVEAL_HOURS,
     decrypt_secret,
     encrypt_secret,
     generate_api_key,
 )
+from app.services.settings import get_effective_settings
 
 router = APIRouter(prefix="/api/v1/projects", tags=["projects"])
 
@@ -193,9 +194,10 @@ async def create_project_key(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
 
     settings = get_settings()
+    eff = get_effective_settings(settings)
     raw_key, key_prefix, key_hash = generate_api_key()
     now = datetime.now(timezone.utc)
-    reveal_until = now + timedelta(hours=API_KEY_REVEAL_HOURS)
+    reveal_until = now + timedelta(hours=eff["key_reveal_hours"])
 
     api_key = ApiKey(
         project_id=project.id,
@@ -257,6 +259,68 @@ async def reveal_project_key(
         reveal_until=reveal_until,
         reveal_remaining_seconds=remaining,
     )
+
+
+@router.patch("/{project_id}/keys/{key_id}", response_model=ApiKeyResponse)
+async def update_project_key(
+    project_id: int,
+    key_id: int,
+    body: ApiKeyUpdateRequest,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ApiKeyResponse:
+    """Update key metadata (label, key_type, allowed_origins, rate_limit_rpm)."""
+    api_key = (
+        await db.execute(
+            select(ApiKey).where(ApiKey.id == key_id, ApiKey.project_id == project_id)
+        )
+    ).scalar_one_or_none()
+    if api_key is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
+    data = body.model_dump(exclude_unset=True)
+    if "label" in data and data["label"] is not None:
+        api_key.label = data["label"].strip()
+    if "key_type" in data and data["key_type"] is not None:
+        api_key.key_type = data["key_type"]
+    if "allowed_origins" in data:
+        raw_orig = data["allowed_origins"]
+        api_key.allowed_origins = raw_orig.strip() if raw_orig and raw_orig.strip() else None
+    if "rate_limit_rpm" in data and data["rate_limit_rpm"] is not None:
+        api_key.rate_limit_rpm = data["rate_limit_rpm"]
+    await db.commit()
+    await db.refresh(api_key)
+    return _serialize_key(api_key)
+
+
+@router.post("/{project_id}/keys/{key_id}/rotate", response_model=ApiKeyCreatedResponse)
+async def rotate_project_key(
+    project_id: int,
+    key_id: int,
+    _admin: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> ApiKeyCreatedResponse:
+    """Generate a new secret value in-place and open a fresh 48h reveal window."""
+    api_key = (
+        await db.execute(
+            select(ApiKey).where(ApiKey.id == key_id, ApiKey.project_id == project_id)
+        )
+    ).scalar_one_or_none()
+    if api_key is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="API key not found")
+
+    settings = get_settings()
+    eff = get_effective_settings(settings)
+    raw_key, key_prefix, key_hash = generate_api_key()
+    now = datetime.now(timezone.utc)
+    api_key.key_prefix = key_prefix
+    api_key.key_hash = key_hash
+    api_key.encrypted_key = encrypt_secret(raw_key, settings.secret_key)
+    api_key.reveal_until = now + timedelta(hours=eff["key_reveal_hours"])
+    api_key.is_active = True
+    await db.commit()
+    await db.refresh(api_key)
+    base = _serialize_key(api_key, now)
+    return ApiKeyCreatedResponse(**base.model_dump(), raw_key=raw_key)
 
 
 @router.post("/{project_id}/keys/{key_id}/lock", response_model=ApiKeyResponse)

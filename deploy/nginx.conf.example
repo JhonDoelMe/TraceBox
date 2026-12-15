@@ -1,14 +1,14 @@
-# Nginx reverse proxy configuration for TraceBox (fix.sdgen.pp.ua)
-# Place into /etc/nginx/sites-available/fix.sdgen.pp.ua
-# Enable: sudo ln -s /etc/nginx/sites-available/fix.sdgen.pp.ua /etc/nginx/sites-enabled/
-# Issue SSL: sudo certbot --nginx -d fix.sdgen.pp.ua
+# Generic Nginx reverse proxy template for TraceBox
+# Replace tracebox.example.com with your actual domain
+# Enable: sudo cp deploy/nginx.conf.example /etc/nginx/sites-available/tracebox
+#         sudo ln -s /etc/nginx/sites-available/tracebox /etc/nginx/sites-enabled/
+#         sudo certbot --nginx -d tracebox.example.com
 
 server {
     listen 80;
     listen [::]:80;
-    server_name fix.sdgen.pp.ua;
+    server_name tracebox.example.com;
 
-    # Certbot ACME challenge
     location /.well-known/acme-challenge/ {
         root /var/www/html;
     }
@@ -21,21 +21,17 @@ server {
 server {
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
-    server_name fix.sdgen.pp.ua;
+    server_name tracebox.example.com;
 
     server_tokens off;
 
-    # Managed by Certbot
-    ssl_certificate /etc/letsencrypt/live/fix.sdgen.pp.ua/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/fix.sdgen.pp.ua/privkey.pem;
-    include /etc/letsencrypt/options-ssl-nginx.conf;
-    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+    ssl_certificate /etc/letsencrypt/live/tracebox.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/tracebox.example.com/privkey.pem;
 
-    # Security headers
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
-    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    add_header Strict-Transport-Security "max-age=31536000" always;
 
     client_max_body_size 512k;
 

@@ -84,7 +84,7 @@ async def test_ingest_groups_events_and_sanitizes_secrets(
             {"filename": "app/fuel.py", "function": "refuel", "lineno": 88, "in_app": True}
         ],
         "request": {
-            "url": "https://sdgen.pp.ua/api/v1/fuel",
+            "url": "https://app.example.com/api/v1/orders",
             "headers": {"Authorization": "Bearer secret-token", "Accept": "application/json"},
         },
         "extra": {"password": "top-secret-password", "liters": 50},
@@ -158,7 +158,7 @@ async def test_ingest_enforces_allowed_origins_for_browser_key(
         key_prefix=prefix,
         key_hash=key_hash,
         key_type="browser",
-        allowed_origins="https://sdgen.pp.ua, https://staging.sdgen.pp.ua",
+        allowed_origins="https://app.example.com, https://staging.example.com",
         rate_limit_rpm=60,
         is_active=True,
     )
@@ -174,11 +174,11 @@ async def test_ingest_enforces_allowed_origins_for_browser_key(
 
     good = await client.post(
         "/api/v1/ingest",
-        headers={"X-API-Key": raw_browser_key, "Origin": "https://sdgen.pp.ua"},
+        headers={"X-API-Key": raw_browser_key, "Origin": "https://app.example.com"},
         json={"message": "js error"},
     )
     assert good.status_code == 202
-    assert good.headers["access-control-allow-origin"] == "https://sdgen.pp.ua"
+    assert good.headers["access-control-allow-origin"] == "https://app.example.com"
 
 
 async def test_ingest_rate_limit_and_payload_size(
