@@ -1,64 +1,133 @@
 # TraceBox
 
-Легкий, універсальний self-hosted сервіс для відстеження помилок (**FastAPI + SQLite WAL / PostgreSQL + опціональний Redis + PWA Web UI**).  
-Створений як незалежна альтернатива важкому Sentry: ~60–100 МБ RAM, один Docker-контейнер або автономний `install.zip`, **Zero-`.env` + Web Setup Wizard**, повна сумісність із офіційним **Sentry SDK**.
+[![Version](https://img.shields.io/badge/version-0.6.0-0ea5e9.svg)](CHANGELOG.md)
+[![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
+[![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](backend/pyproject.toml)
+[![FastAPI](https://img.shields.io/badge/FastAPI-async-009688.svg)](backend/app/main.py)
 
-## Можливості (`v0.6.0`)
-- **Zero-`.env` + Web Setup Wizard (`/setup`):** автогенерація `SECRET_KEY` у `data/instance.config.json` (`0600`), перший вхід через веб-майстер, усі налаштування брендингу, політик і лімітів у БД.
-- **Повна сумісність із Sentry SDK:** прийом `POST /api/{project_id}/envelope/` (`gzip`/`deflate` із захистом від zip-bomb) і `POST /api/{project_id}/store/`, автоматичний **Sentry DSN** у картці кожного ключа (`https://<key>@<host>/<project_id>`).
-- **Власні мікро-SDK (0 залежностей):** `sdk/python/tracebox.py` та `sdk/js/tracebox.js`.
-- **Мультипроєктність і API-ключі (`tbx_...`):** `server` / `browser` ключі з `allowed_origins`, 48-годинне зашифроване (`Fernet`) вікно перегляду й копіювання, ротація ключа в 1 клік, `Cache-Control: no-store`.
-- **Release-aware регресії:** закриття Issue «до релізу» (напр. `6.6.5`) ігнорує пізні події зі старіших APK/кешів (`<= 6.6.5`) і відкриває регресію лише при поверненні помилки в новішій версії (`> 6.6.5`).
-- **Універсальні Webhooks:** HTTP POST при `new_issue` / `regression` із підписом `X-TraceBox-Signature: sha256=...` (HMAC-SHA256) та жорстким SSRF-захистом (блокування loopback, приватних мереж, cloud metadata IP та редіректів).
-- **Безпека та експлуатація:** рекурсивна санітизація секретів (`[REDACTED]`), Dual-Key Lockout у БД, серверне відкликання JWT (`revoked_tokens`), CSP + Security Headers + CSRF Origin-check, анти-DoS ліміт подій на Issue, журнал аудиту (`audit_logs`), повне керування користувачами, бекап SQLite `.zip` + `SHA-256`.
-- **Масштабування:** SQLite WAL за замовчуванням + підтримка **PostgreSQL (`asyncpg`)** та опціонального **Redis** (`REDIS_URL`).
-- **PWA Web UI:** 3-режимна тема (`Авто` / `Темна` / `Світла`), адаптивна мобільна версія з Drawer, банер встановлення PWA з «Пізніше», KPI-дашборд, масові дії, нотатки, 24-год SVG-графік, Stack Trace, `Copy as cURL`, «Звіт для AI», публічні сторінки `/license`, `/privacy`, `/terms`.
+**TraceBox** — легкий, універсальний self-hosted сервіс для централізованого збору, групування й аналізу помилок (**FastAPI + Async SQLAlchemy + SQLite WAL / PostgreSQL + опціональний Redis + PWA Web UI**).
+
+Створений як компактна, автономна альтернатива важким стекам на кшталт Sentry: споживає **~60–100 МБ RAM**, розгортається одним Docker-контейнером або автономним `install.zip`, працює в режимі **Zero-`.env` + Web Setup Wizard** і підтримує офіційні **Sentry SDK** без змін у клієнтському коді.
 
 ---
 
-## Швидкий запуск (Docker, Zero-`.env`)
+## Основні можливості (`v0.6.0`)
+
+- **Zero-`.env` + Web Setup Wizard (`/setup`):** автогенерація криптостійкого `SECRET_KEY` у `data/instance.config.json` (`chmod 0600`), налаштування першого адміністратора через веб-інтерфейс і зберігання всіх параметрів брендингу, політик та лімітів у БД (`instance_settings`) без хардкоду доменів чи шляхів.
+- **Сумісність із Sentry SDK:** прийом `POST /api/{project_id}/envelope/` (`gzip`/`deflate` із захистом від zip-bomb) і `POST /api/{project_id}/store/`, автоматичний **Sentry DSN** (`https://<key>@<host>/<project_id>`) у картці кожного API-ключа.
+- **Мікро-SDK із нульовими залежностями:**
+  - Python / FastAPI ASGI — [sdk/python/tracebox.py](sdk/python/tracebox.py)
+  - Browser / PWA / Capacitor — [sdk/js/tracebox.js](sdk/js/tracebox.js)
+- **Мультипроєктність і керовані API-ключі (`tbx_...`):**
+  - Типи ключів `server` (бекенд) та `browser` (фронтенд із `allowed_origins` CORS-перевіркою).
+  - 48-годинне (налаштовується 1–168 год) зашифроване (`Fernet`) вікно перегляду й копіювання ключа з можливістю дострокового блокування (`lock`), ротації в 1 клік (`rotate`) та відкликання (`revoke`).
+- **Дедуплікація та Release-aware регресії:**
+  - Групування подій у `Issue` за стабільним SHA-256 fingerprint (тип винятку + нормалізований верхній in-app стекфрейм / повідомлення).
+  - Закриття Issue «у релізі» (наприклад, `6.6.5`) ігнорує запізнілі події зі старіших клієнтів (`<= 6.6.5`) і перевідкриває Issue з міткою регресії лише при появі помилки в новішій версії (`> 6.6.5`).
+- **Універсальні Webhooks (HMAC-SHA256 + SSRF-захист):**
+  - Асинхронний HTTP `POST` на події `new_issue` та `regression` із заголовками `X-TraceBox-Event`, `X-TraceBox-Timestamp`, `X-TraceBox-Signature: sha256=...`.
+  - Вбудований SSRF-фільтр блокує `localhost`, `.local`/`.internal`, приватні/loopback/link-local/cloud-metadata IP (включно з DNS-резолвом) і відключає HTTP-редіректи.
+- **Безпека та експлуатація:**
+  - Рекурсивна санітизація секретів, токенів, паролів і PII у подіях (`[REDACTED]`).
+  - Dual-Key Lockout у БД (`10` спроб IP+логін / `20` спроб на акаунт за 15 хв), серверне відкликання JWT (`jti` у таблиці `revoked_tokens` + Redis), CSP + Security Headers + CSRF Origin-check.
+  - Анти-DoS обмеження: ліміт розміру тіла події, per-key rate limiting (RPM), ліміт збережених подій на Issue (`max_events_per_issue`), фонова retention-очистка.
+  - Журнал аудиту (`audit_logs`), керування користувачами (`admin` / `viewer`), WAL-безпечний SQLite-бекап `.zip` із `SHA-256`.
+- **Масштабування:** SQLite WAL із коробки + підтримка **PostgreSQL (`asyncpg`)** та опціонального **Redis** (`REDIS_URL`).
+- **PWA Web UI:** 3-режимна тема (`Авто` / `Темна` / `Світла`), адаптивний мобільний інтерфейс із Drawer, банер встановлення PWA з опцією «Пізніше», KPI-дашборд, масові операції над Issues, нотатки, 24-годинний SVG-графік, інтерактивний Stack Trace, `Copy as cURL`, «Звіт для AI», публічні юридичні сторінки `/license`, `/privacy`, `/terms`.
+
+---
+
+## Документація
+
+| Документ | Опис |
+|---|---|
+| [CHANGELOG.md](CHANGELOG.md) | Повна історія релізів від `v0.1.0` до `v0.6.0` |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Архітектура, 11 моделей БД, міграції Alembic `001`–`005`, пайплайн інгесту й Zero-`.env` |
+| [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | Повний довідник REST API (усі ендпоінти, авторизація, схеми, коди відповідей) |
+| [docs/SDK_AND_INTEGRATION.md](docs/SDK_AND_INTEGRATION.md) | Підключення через Sentry SDK, Python SDK, JS SDK, cURL та прийом HMAC Webhooks |
+| [docs/DEPLOYMENT_AND_SECURITY.md](docs/DEPLOYMENT_AND_SECURITY.md) | Розгортання (Docker, `install.zip`, Nginx, PostgreSQL/Redis), бекапи та модель безпеки |
+| [AGENTS.md](AGENTS.md) | Правила розробки, тестування й релізів для розробників і ШІ-агентів |
+
+---
+
+## Швидкий запуск
+
+### 1. Docker Compose (Zero-`.env`, рекомендовано)
+
 ```bash
 git clone <repo-url> /opt/tracebox
 cd /opt/tracebox
 mkdir -p data && sudo chown 10001:10001 data
 docker compose up -d --build
 ```
-Відкрийте веб-інтерфейс через Nginx/Caddy (шаблон у [deploy/nginx.conf.example](deploy/nginx.conf.example)) і пройдіть майстер `/setup`.
 
-## Автономний пакет без Docker (`install.zip`)
+Контейнер слухає `127.0.0.1:8095` (і може приймати трафік через Reverse Proxy). Підключіть Nginx/Caddy за шаблоном [deploy/nginx.conf.example](deploy/nginx.conf.example) та відкрийте веб-інтерфейс — автоматично запуститься майстер `/setup`.
+
+### 2. Автономний пакет без Docker (`install.zip`)
+
 ```bash
 python scripts/build_install_zip.py
-# Створює dist/tracebox-v0.6.0-install.zip + .sha256
-# Розпакуйте на сервері та запустіть ./start.sh (Linux/macOS) або .\start.ps1 (Windows)
+# Створює dist/tracebox-v0.6.0-install.zip та .sha256
+```
+
+Розпакуйте архів на цільовому сервері та запустіть:
+- **Linux / macOS:** `./start.sh`
+- **Windows (PowerShell):** `.\start.ps1`
+
+### 3. Локальна розробка та тести
+
+```bash
+cd backend
+python -m venv .venv
+# Linux / macOS: source .venv/bin/activate
+# Windows:       .venv\Scripts\activate
+pip install -r requirements.txt
+alembic upgrade head
+uvicorn app.main:app --host 127.0.0.1 --port 8095 --reload
+```
+
+Запуск повного набору тестів (38 тестів):
+
+```bash
+cd backend
+pytest -v
 ```
 
 ---
 
-## Підключення клієнтів
+## Швидке підключення клієнта
 
-### Варіант 1 — Офіційний Sentry SDK (Python, JS, React, Flutter, Go, PHP...)
+### Офіційний Sentry SDK (Python / JS / React / Flutter / Go / PHP)
+
 ```python
 import sentry_sdk
 
 sentry_sdk.init(
-    dsn="https://tbx_YOUR_KEY@tracebox.example.com/1",
+    dsn="https://tbx_YOUR_API_KEY@tracebox.example.com/1",
     environment="production",
     release="1.0.0",
 )
 ```
 
-### Варіант 2 — Наші мікро-SDK без залежностей
-- **Python / FastAPI:** `sdk/python/tracebox.py`
-- **Browser / PWA / Capacitor:** `sdk/js/tracebox.js`
+### Вбудований Python / FastAPI SDK (0 залежностей)
+
+```python
+import tracebox
+
+tracebox.init(
+    url="https://tracebox.example.com",
+    api_key="tbx_YOUR_SERVER_KEY",
+    environment="production",
+    release="1.0.0",
+)
+tracebox.install_fastapi(app)
+```
+
+Детальніше про налаштування SDK, браузерну інтеграцію та Webhooks дивіться у [docs/SDK_AND_INTEGRATION.md](docs/SDK_AND_INTEGRATION.md).
 
 ---
 
-## Тести
-```bash
-cd backend
-python -m venv .venv
-# Windows: .venv\Scripts\activate
-# Linux:   source .venv/bin/activate
-pip install -r requirements.txt
-pytest -v
-```
+## Ліцензія та авторство
+
+Розповсюджується за ліцензією **MIT** — дивіться файл [LICENSE](LICENSE).  
+© MAXI-UA LLC.
