@@ -530,7 +530,20 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   gap: 3px;
 }
 #quickstartTabs {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+}
+#settingsSubTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+#settingsSubTabs .pill {
+  flex: 1 1 auto;
+  padding: 8px 12px;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.25;
 }
 .pill {
   background: transparent;
@@ -937,6 +950,23 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   .toolbar-selects { grid-template-columns: 1fr 1fr; }
   .toolbar-selects select:first-child { grid-column: 1 / -1; }
   .two-col, .two-col-compact { grid-template-columns: 1fr; }
+  #settingsSubTabs {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  #settingsSubTabs .pill {
+    min-height: 42px;
+    padding: 8px 10px;
+    font-size: 0.82rem;
+  }
+  #quickstartTabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #filterStatusGroup .pill {
+    font-size: 0.78rem;
+    padding: 7px 4px;
+  }
   .btn, .btn-sm { min-height: 44px; }
   input, select, textarea { font-size: 16px; min-height: 44px; }
   .issue-row { padding: 12px; align-items: flex-start; }
