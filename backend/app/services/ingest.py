@@ -20,6 +20,18 @@ from app.services.webhooks import schedule_webhook_dispatch
 
 logger = logging.getLogger("tracebox.ingest")
 
+SEVERITY_RANK: dict[str, int] = {
+    "debug": 0,
+    "info": 1,
+    "warning": 2,
+    "error": 3,
+    "fatal": 4,
+}
+
+
+def severity_rank(level: str | None) -> int:
+    return SEVERITY_RANK.get(str(level or "error").strip().lower(), 3)
+
 
 def _to_utc(dt: datetime | None) -> datetime:
     if dt is None:
@@ -82,7 +94,7 @@ async def ingest_event(
     title = sanitize_string(build_issue_title(payload), max_len=255)
     culprit = derive_culprit(payload)
 
-    issue, trigger_event = await _upsert_issue(
+    issue, trigger_event, severity_escalated = await _upsert_issue(
         db=db,
         project_id=api_key.project_id,
         fingerprint=fingerprint,
@@ -160,13 +172,14 @@ async def ingest_event(
     issue_culprit = issue.culprit
     issue_events_count = issue.events_count
 
-    if trigger_event:
+    if trigger_event or severity_escalated:
+        notify_kind = trigger_event or "new_issue"
         try:
             await notify_issue_event(
                 db,
                 project_id=api_key.project_id,
                 issue_id=issue_id,
-                event_type=trigger_event,
+                event_type=notify_kind,
                 level=issue_level,
                 issue_title=issue_title,
                 environment=payload.environment,
@@ -175,6 +188,7 @@ async def ingest_event(
         except Exception:
             logger.exception("Post-ingest notification failed for issue %s", issue_id)
 
+    if trigger_event:
         schedule_webhook_dispatch(
             api_key.project_id,
             trigger_event,
@@ -207,7 +221,7 @@ async def _upsert_issue(
     event_ts: datetime,
     environment: str,
     release: str | None,
-) -> tuple[Issue, str | None]:
+) -> tuple[Issue, str | None, bool]:
     stmt = select(Issue).where(
         Issue.project_id == project_id,
         Issue.fingerprint == fingerprint,
@@ -232,12 +246,16 @@ async def _upsert_issue(
             async with db.begin_nested():
                 db.add(candidate)
                 await db.flush()
-            return candidate, "new_issue"
+            return candidate, "new_issue", False
         except IntegrityError:
             # Another concurrent worker created the same (project_id, fingerprint) first
             issue = (await db.execute(stmt)).scalar_one()
 
     trigger_event: str | None = None
+    severity_escalated = False
+    old_rank = severity_rank(issue.level)
+    new_rank = severity_rank(level)
+
     update_values: dict[str, object] = {
         "events_count": Issue.events_count + 1,
     }
@@ -246,6 +264,7 @@ async def _upsert_issue(
         update_values["last_environment"] = environment
         if release:
             update_values["last_release"] = release
+
     if issue.status == "resolved":
         if should_trigger_regression(
             resolved_in_release=issue.resolved_in_release,
@@ -254,11 +273,19 @@ async def _upsert_issue(
             update_values["status"] = "unresolved"
             update_values["is_regression"] = True
             update_values["resolved_in_release"] = None
+            # Fresh lifecycle on regression starts at the regression event's actual severity
+            update_values["level"] = level
             trigger_event = "regression"
+    else:
+        # Active/ignored Issue: escalate upward on higher severity, never auto-downgrade
+        if new_rank > old_rank:
+            update_values["level"] = level
+            if issue.status == "unresolved" and old_rank < SEVERITY_RANK["error"] <= new_rank:
+                severity_escalated = True
 
     await db.execute(
         update(Issue).where(Issue.id == issue.id).values(**update_values)
     )
     await db.flush()
     await db.refresh(issue)
-    return issue, trigger_event
+    return issue, trigger_event, severity_escalated

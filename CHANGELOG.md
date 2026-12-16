@@ -5,6 +5,20 @@
 
 ---
 
+## [0.8.3] - 2026-12-16
+
+### Reliability & SDK Integration
+- **Детермінована агрегація рівня серйозності Issue (`backend/app/services/ingest.py`):**
+  - Впроваджено `SEVERITY_RANK` (`debug < info < warning < error < fatal`) у `_upsert_issue()`: активні Issue (`open`/`ignored`) автоматично підвищують `Issue.level` при надходженні більш серйозної події та не понижуються випадковими менш критичними подіями.
+  - Ескалація активного Issue з рівня нижче `error` до `error`/`fatal` автоматично запускає сповіщення (`notify_issue_event`), тоді як регресія з `resolved` встановлює рівень нової події. Повторна доставка того самого `event_id` залишається строго ідемпотентною (без повторних сповіщень і вебхуків).
+- **Оновлення офіційних Zero-Dependency SDK (`sdk/python/tracebox.py`, `sdk/js/tracebox.js`):**
+  - Python SDK: додано `TraceBoxLoggingHandler` + `install_logging()` (`WARNING`/`ERROR`/`CRITICAL`/`logger.exception` із захистом від рекурсії, дедуплікацією з ASGI middleware та нормалізованим log-template fingerprint), буфер раннього старту (`enable_early_buffering()`), `contextvars` (`request_id`, `bind_context()`), `Retry-After` при HTTP `429`, метрики `get_stats()` та гарантований `flush()`/`close()`.
+  - Browser JS SDK: додано опціональний перехват `console.warn`/`console.error`, безпечний моніторинг `fetch` (HTTP `>=500` та мережеві збої без шуму на штатні `4xx`), `captureApiError()`, обмеження розміру payload, `AbortController` timeout + retry, `keepalive: true` / опціональний `beaconUrl`, без зберігання ключів у `localStorage`.
+- **Тести та пакет (`backend/tests/test_v083_severity_aggregation.py`, `dist/tracebox-v0.8.3-install.zip`):**
+  - Додано регресійні тести агрегації severity та життєвого циклу регресій (**61/61 passed, 0 warnings**).
+
+---
+
 ## [0.8.2] - 2026-12-16
 
 ### Security & Reliability (Production Hardening Audit)
