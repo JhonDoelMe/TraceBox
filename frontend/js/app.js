@@ -162,8 +162,12 @@
   }
 
   /* 3-Mode Theme: auto -> dark -> light */
-  const THEME_LABELS = { auto: "🌓 Авто", dark: "🌙 Темна", light: "☀️ Світла" };
-  const THEME_ICONS = { auto: "🌓", dark: "🌙", light: "☀️" };
+  const THEME_LABELS = { auto: "Авто", dark: "Темна", light: "Світла" };
+  const THEME_ICONS = {
+    auto: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3v18a9 9 0 0 0 0-18z" fill="currentColor"/></svg>',
+    dark: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>',
+    light: '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+  };
 
   function applyTheme(mode) {
     const effective =
@@ -174,12 +178,12 @@
         : mode;
     document.documentElement.setAttribute("data-theme", effective);
     const meta = $("metaThemeColor");
-    if (meta) meta.setAttribute("content", effective === "light" ? "#ffffff" : "#0f172a");
+    if (meta) meta.setAttribute("content", effective === "light" ? "#fafafa" : "#141415");
 
     const btn = $("themeToggleBtn");
     if (btn) {
       const isNarrow = window.innerWidth <= 820;
-      btn.textContent = isNarrow ? THEME_ICONS[mode] : THEME_LABELS[mode];
+      btn.innerHTML = isNarrow ? THEME_ICONS[mode] : `${THEME_ICONS[mode]} ${THEME_LABELS[mode]}`;
       btn.title = `Тема: ${THEME_LABELS[mode]}`;
     }
     document.querySelectorAll("#drawerThemeGroup .pill, #profileThemeGroup .pill").forEach((p) => {

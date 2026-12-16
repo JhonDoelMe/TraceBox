@@ -200,29 +200,29 @@ def _render_public_shell(title: str, active_nav: str, body_html: str, cfg: dict[
   <title>{html.escape(title)} — {name}</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <style>
-    :root {{ --bg:#0b1120; --surface:#0f172a; --surface2:#162033; --border:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; --accent-ink:#082f49; --ok:#22c55e; }}
+    :root {{ --bg:#141415; --surface:#19191b; --surface2:#232325; --border:rgba(237,237,237,0.08); --border-strong:rgba(237,237,237,0.14); --text:#ededed; --muted:#a1a1aa; --accent:#38bdf8; --accent-ink:#0b1120; --ok:#10b981; --code-bg:#0f0f10; }}
     @media (prefers-color-scheme: light) {{
-      :root {{ --bg:#f1f5f9; --surface:#ffffff; --surface2:#f8fafc; --border:#e2e8f0; --text:#0f172a; --muted:#64748b; --accent:#0284c7; --accent-ink:#ffffff; --ok:#16a34a; }}
+      :root {{ --bg:#fafafa; --surface:#ffffff; --surface2:#f4f4f5; --border:rgba(24,24,27,0.08); --border-strong:rgba(24,24,27,0.14); --text:#18181b; --muted:#52525b; --accent:#0284c7; --accent-ink:#ffffff; --ok:#16a34a; --code-bg:#f4f4f5; }}
     }}
     * {{ box-sizing:border-box; }}
-    body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; background:var(--bg); color:var(--text); line-height:1.6; padding:18px 14px calc(32px + env(safe-area-inset-bottom, 16px)); }}
+    body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; background:var(--bg); color:var(--text); line-height:1.6; padding:18px 14px calc(32px + env(safe-area-inset-bottom, 16px)); -webkit-font-smoothing:antialiased; }}
     .wrap {{ max-width:980px; margin:0 auto; }}
-    header {{ display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:14px 18px; margin-bottom:18px; flex-wrap:wrap; }}
+    header {{ display:flex; align-items:center; justify-content:space-between; gap:12px; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:14px 18px; margin-bottom:18px; flex-wrap:wrap; }}
     .brand {{ display:flex; align-items:center; gap:10px; font-weight:700; text-decoration:none; color:var(--text); }}
-    .ver {{ font-size:0.75rem; padding:2px 8px; border-radius:999px; background:var(--surface2); border:1px solid var(--border); color:var(--muted); font-weight:600; }}
+    .ver {{ font-size:0.75rem; font-family:ui-monospace,SFMono-Regular,Consolas,monospace; padding:2px 8px; border-radius:999px; background:var(--surface2); border:1px solid var(--border); color:var(--muted); font-weight:600; }}
     .nav {{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; }}
-    .nav-pill {{ padding:6px 12px; border-radius:8px; text-decoration:none; color:var(--text); font-size:0.88rem; border:1px solid transparent; }}
+    .nav-pill {{ padding:6px 12px; border-radius:8px; text-decoration:none; color:var(--text); font-size:0.88rem; border:1px solid transparent; transition:background 150ms cubic-bezier(0.22,1,0.36,1), border-color 150ms cubic-bezier(0.22,1,0.36,1); }}
     .nav-pill:hover {{ background:var(--surface2); }}
-    .nav-pill.active {{ background:var(--surface2); border-color:var(--accent); color:var(--accent); font-weight:600; }}
-    .card {{ background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:20px; margin-bottom:16px; }}
+    .nav-pill.active {{ background:var(--surface2); border-color:var(--border-strong); color:var(--accent); font-weight:600; }}
+    .card {{ background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:20px; margin-bottom:16px; }}
     .grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(290px, 1fr)); gap:14px; }}
-    .item {{ background:var(--surface2); border:1px solid var(--border); border-radius:12px; padding:16px; display:flex; flex-direction:column; gap:10px; }}
+    .item {{ background:var(--surface2); border:1px solid var(--border); border-radius:10px; padding:16px; display:flex; flex-direction:column; gap:10px; }}
     .item-top {{ display:flex; align-items:center; justify-content:space-between; gap:8px; }}
     .badge {{ font-size:0.74rem; padding:2px 8px; border-radius:999px; background:rgba(56,189,248,0.14); color:var(--accent); font-weight:600; white-space:nowrap; }}
     .muted {{ color:var(--muted); font-size:0.88rem; }}
     .hash {{ font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:0.75rem; color:var(--muted); word-break:break-all; background:var(--surface); padding:6px 8px; border-radius:6px; border:1px solid var(--border); }}
-    .btn {{ display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 14px; border-radius:8px; font-size:0.88rem; font-weight:600; text-decoration:none; cursor:pointer; border:1px solid var(--border); background:var(--surface); color:var(--text); }}
-    .btn-primary {{ background:var(--accent); color:var(--accent-ink); border-color:transparent; }}
+    .btn {{ display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 14px; border-radius:8px; font-size:0.88rem; font-weight:600; text-decoration:none; cursor:pointer; border:1px solid var(--border-strong); background:var(--surface); color:var(--text); transition:background 150ms cubic-bezier(0.22,1,0.36,1); }}
+    .btn-primary {{ background:var(--accent); color:var(--accent-ink); border-color:transparent; box-shadow:inset 0 1px 0 rgba(255,255,255,0.2); }}
     .btn-primary:hover {{ filter:brightness(1.06); }}
     .btn-sm {{ padding:5px 10px; font-size:0.8rem; }}
     .tabs {{ display:flex; gap:6px; flex-wrap:wrap; margin-bottom:14px; }}
@@ -230,9 +230,9 @@ def _render_public_shell(title: str, active_nav: str, body_html: str, cfg: dict[
     .tab-btn.active {{ border-color:var(--accent); color:var(--accent); background:rgba(56,189,248,0.12); font-weight:600; }}
     .guide-panel {{ display:none; }}
     .guide-panel.active {{ display:block; }}
-    pre {{ background:#090f1d; color:#e2e8f0; border:1px solid var(--border); border-radius:10px; padding:14px; overflow-x:auto; font-size:0.83rem; line-height:1.5; position:relative; }}
+    pre {{ background:var(--code-bg); color:var(--text); border:1px solid var(--border); border-radius:8px; padding:14px; overflow-x:auto; font-size:0.83rem; line-height:1.5; position:relative; }}
     code {{ font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }}
-    h1 {{ margin:0 0 8px; font-size:1.45rem; }}
+    h1 {{ margin:0 0 8px; font-size:1.45rem; letter-spacing:-0.02em; }}
     h2 {{ margin:0 0 12px; font-size:1.12rem; }}
     h3 {{ margin:14px 0 8px; font-size:0.98rem; }}
     a {{ color:var(--accent); }}
@@ -249,8 +249,8 @@ def _render_public_shell(title: str, active_nav: str, body_html: str, cfg: dict[
         <span class="ver">v{version}</span>
       </a>
       <nav class="nav">
-        <a class="{dl_cls}" href="/downloads">📦 Плагіни та Завантаження</a>
-        <a class="{gd_cls}" href="/guides">📘 Інструкції</a>
+        <a class="{dl_cls}" href="/downloads">Плагіни та Завантаження</a>
+        <a class="{gd_cls}" href="/guides">Інструкції</a>
         <a class="nav-pill" href="/">← Панель керування</a>
       </nav>
     </header>

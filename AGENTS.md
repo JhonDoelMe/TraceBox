@@ -2,7 +2,7 @@
 
 ## 1. Призначення та архітектурні інваріанти
 
-**TraceBox** (`v0.6.0`) — автономний, універсальний self-hosted багтрекер, незалежний від будь-якого конкретного клієнтського проєкту.
+**TraceBox** (`v0.8.1`) — автономний, універсальний self-hosted багтрекер, незалежний від будь-якого конкретного клієнтського проєкту.
 
 Обов'язкові принципи:
 1. **Zero-Hardcode:** У коді та документації репозиторію заборонено жорстко прошивати конкретні продакшн-домени, персональні email-адреси чи шляхи конкретних замовників. Усі параметри брендингу та політик зберігаються в таблиці `instance_settings` і змінюються через UI/API.
@@ -19,8 +19,8 @@
 ## 2. Структура репозиторію
 
 - `backend/app/` — FastAPI-додаток (`config.py`, `database.py`, `deps.py`, `main.py`, `models.py`, `schemas.py`, `core/`, `routers/`, `services/`)
-- `backend/alembic/` — міграції БД (`001`–`005`)
-- `backend/tests/` — тестовий набір `pytest` (38 тестів)
+- `backend/alembic/` — міграції БД (`001`–`007`)
+- `backend/tests/` — тестовий набір `pytest` (44 тести)
 - `frontend/` — Vanilla JS + CSS PWA (`index.html`, `js/app.js`, `css/app.css`, `sw.js`, `manifest.json`, `icons/`)
 - `sdk/` — клієнтські мікро-SDK (`python/tracebox.py`, `js/tracebox.js`)
 - `scripts/` — утиліти збірки (`build_install_zip.py`, `generate_icons.py`)

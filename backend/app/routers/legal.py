@@ -32,20 +32,21 @@ def _render_legal_page(title: str, body_html: str, cfg: dict[str, object]) -> HT
   <title>{html.escape(title)} — {name}</title>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <style>
-    :root {{ --bg:#0b1120; --surface:#0f172a; --border:#1e293b; --text:#e2e8f0; --muted:#94a3b8; --accent:#38bdf8; }}
+    :root {{ --bg:#141415; --surface:#19191b; --border:rgba(237,237,237,0.08); --text:#ededed; --muted:#a1a1aa; --accent:#38bdf8; --code-bg:#0f0f10; }}
     @media (prefers-color-scheme: light) {{
-      :root {{ --bg:#f1f5f9; --surface:#ffffff; --border:#e2e8f0; --text:#0f172a; --muted:#64748b; --accent:#0284c7; }}
+      :root {{ --bg:#fafafa; --surface:#ffffff; --border:rgba(24,24,27,0.08); --text:#18181b; --muted:#52525b; --accent:#0284c7; --code-bg:#f4f4f5; }}
     }}
     * {{ box-sizing:border-box; }}
-    body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; padding:20px 14px calc(28px + env(safe-area-inset-bottom, 16px)); }}
-    .wrap {{ max-width:820px; margin:0 auto; background:var(--surface); border:1px solid var(--border); border-radius:14px; padding:24px; }}
+    body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,sans-serif; background:var(--bg); color:var(--text); line-height:1.65; padding:20px 14px calc(28px + env(safe-area-inset-bottom, 16px)); -webkit-font-smoothing:antialiased; }}
+    .wrap {{ max-width:820px; margin:0 auto; background:var(--surface); border:1px solid var(--border); border-radius:10px; padding:24px; }}
     header {{ display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--border); padding-bottom:16px; margin-bottom:20px; flex-wrap:wrap; }}
     .brand {{ display:flex; align-items:center; gap:10px; font-weight:700; text-decoration:none; color:var(--text); }}
     a {{ color:var(--accent); text-decoration:none; }}
     a:hover {{ text-decoration:underline; }}
-    h1 {{ margin:0 0 14px; font-size:1.45rem; }}
+    h1 {{ margin:0 0 14px; font-size:1.45rem; letter-spacing:-0.02em; }}
     h2 {{ margin:22px 0 8px; font-size:1.05rem; }}
-    pre {{ background:rgba(15,23,42,0.5); border:1px solid var(--border); border-radius:8px; padding:14px; overflow-x:auto; font-size:0.83rem; }}
+    pre {{ background:var(--code-bg); border:1px solid var(--border); border-radius:8px; padding:14px; overflow-x:auto; font-size:0.83rem; }}
+    code {{ font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:0.88em; }}
     footer {{ margin-top:26px; padding-top:14px; border-top:1px solid var(--border); font-size:0.84rem; color:var(--muted); text-align:center; display:flex; flex-direction:column; gap:8px; align-items:center; }}
   </style>
 </head>
@@ -112,22 +113,24 @@ async def legal_privacy(db: AsyncSession = Depends(get_db)) -> HTMLResponse:
     retention_d = int(cfg["default_retention_days"])
     email = str(cfg.get("contact_email") or "").strip()
     contact_block = (
-        f'<h2>5. Контакти</h2><p>З питань безпеки та обробки даних звертайтеся: <a href="mailto:{html.escape(email)}">{html.escape(email)}</a>.</p>'
+        f'<h2>6. Контакти</h2><p>З питань безпеки та обробки даних звертайтеся: <a href="mailto:{html.escape(email)}">{html.escape(email)}</a>.</p>'
         if email
         else ""
     )
 
     body = f"""
     <h1>Політика конфіденційності та безпеки даних</h1>
-    <p><strong>{name}</strong> — це автономний self-hosted сервіс діагностики помилок (адміністратор інстансу: <strong>{org}</strong>).</p>
+    <p><strong>{name}</strong> (v{html.escape(str(cfg["version"]))}) — це автономний self-hosted сервіс діагностики помилок (адміністратор інстансу: <strong>{org}</strong>).</p>
     <h2>1. Які дані обробляються</h2>
-    <p>Сервіс приймає технічну телеметрію помилок від підключених застосунків: тип та текст винятку, stack trace, метадані середовища/релізу, breadcrumbs та технічні заголовки HTTP-запиту.</p>
-    <h2>2. Автоматичне редагування секретів (Sanitization)</h2>
-    <p>Перед збереженням у базу даних сервіс автоматично рекурсивно замінює на <code>[REDACTED]</code> чутливі поля: паролі, токени, <code>Authorization</code>, <code>Cookie</code>, API-ключі (<code>tbx_*</code>) та секрети.</p>
-    <h2>3. Захист API-ключів</h2>
-    <p>Для автентифікації зберігається лише криптографічний хеш SHA-256 ключа. Зашифроване (Fernet/AES) прев'ю для зручного копіювання зберігається щонайбільше {reveal_h} год після створення або ротації і автоматично знищується після спливу терміну або ручного блокування.</p>
-    <h2>4. Термін зберігання (Retention)</h2>
-    <p>Кожен проєкт має індивідуальний термін зберігання подій (<code>retention_days</code>, типово {retention_d} днів). Застарілі події автоматично видаляються фоновою задачею. Дані не передаються третім сторонам.</p>
+    <p>Сервіс приймає технічну телеметрію помилок від підключених застосунків: тип та текст винятку, stack trace, метадані середовища/релізу, breadcrumbs та технічні заголовки HTTP-запиту. Для авторизованих користувачів зберігаються облікові дані (хеш пароля PBKDF2/scrypt), журнал аудиту дій безпеки, нотатки до Issues та опціональні підписки Web Push.</p>
+    <h2>2. Автоматичне редагування секретів (Zero-Leak Sanitization)</h2>
+    <p>Перед збереженням у базу даних сервіс автоматично рекурсивно замінює на <code>[REDACTED]</code> чутливі поля та патерни: паролі, JWT, <code>Authorization</code>, <code>Cookie</code>, URL-облікові дані, ключі сторонніх API (Telegram, Google, AWS, GitHub, Stripe, OpenAI), PEM-блоки, API-ключі (<code>tbx_*</code>), номери платіжних карток та кастомні правила скраббера.</p>
+    <h2>3. Захист API-ключів та VAPID-секретів</h2>
+    <p>Для автентифікації зберігається лише криптографічний хеш SHA-256 ключа. Зашифроване (Fernet/AES) прев'ю для зручного копіювання зберігається щонайбільше {reveal_h} год після створення або ротації і автоматично знищується після спливу терміну або ручного блокування. Приватні ключі Web Push VAPID генеруються автоматично та зберігаються в БД у зашифрованому вигляді.</p>
+    <h2>4. Web Push, Webhooks та PDF-звіти</h2>
+    <p>Підписки Web Push (endpoint, ключі p256dh/auth) використовуються виключно для доставки сповіщень про нові помилки й регресії на обраний браузер або PWA та можуть бути відкликані користувачем у будь-який момент. Вихідні webhooks захищені підписом HMAC-SHA256 та перевіркою SSRF. PDF-звіти генеруються на льоту на сервері й не передаються третім сторонам.</p>
+    <h2>5. Термін зберігання (Retention)</h2>
+    <p>Кожен проєкт має індивідуальний термін зберігання подій (<code>retention_days</code>, типово {retention_d} днів). Застарілі події автоматично видаляються фоновою задачею. Дані не передаються третім сторонам, окрім явно налаштованих адміністратором інстансу webhooks або браузерного Push-сервісу.</p>
     {contact_block}
     """
     return _render_legal_page("Політика конфіденційності", body, cfg)
@@ -148,14 +151,16 @@ async def legal_terms(db: AsyncSession = Depends(get_db)) -> HTMLResponse:
 
     body = f"""
     <h1>Умови використання</h1>
-    <p>Використовуючи цей інстанс <strong>{name}</strong>, ви погоджуєтеся дотримуватися наведених правил експлуатації.</p>
+    <p>Використовуючи цей інстанс <strong>{name}</strong> (v{html.escape(str(cfg["version"]))}), ви погоджуєтеся дотримуватися наведених правил експлуатації.</p>
     <h2>1. Доступ та облікові записи</h2>
-    <p>Публічна самореєстрація вимкнена. Облікові записи створюються виключно адміністратором системи. Користувачі зобов'язані зберігати конфіденційність своїх облікових даних та API-ключів.</p>
-    <h2>2. Допустиме використання</h2>
-    <p>Забороняється навмисно надсилати персональні дані платіжних карток, паролі або здійснювати флуд-атаки на ендпоінт прийому подій (діють обмеження <code>rate_limit_rpm</code> та <code>allowed_origins</code>).</p>
-    <h2>3. Відмова від гарантій</h2>
-    <p>Програмне забезпечення надається «як є» (AS IS) відповідно до умов ліцензії MIT. Адміністратор інстансу самостійно відповідає за резервне копіювання бази даних та налаштування мережевої безпеки.</p>
-    <h2>4. Оператор інстансу</h2>
+    <p>Публічна самореєстрація вимкнена. Облікові записи створюються виключно адміністратором системи (ролі <code>admin</code> та <code>member</code>). Користувачі зобов'язані зберігати конфіденційність своїх паролів, активних сесій та API-ключів проєктів.</p>
+    <h2>2. Допустиме використання та захист від зловживань</h2>
+    <p>Забороняється навмисно надсилати персональні дані платіжних карток, паролі або здійснювати флуд-атаки на ендпоінти прийому подій (діють обмеження <code>rate_limit_rpm</code>, <code>allowed_origins</code>, ліміти розміру тіла запиту та кількості подій на Issue).</p>
+    <h2>3. Експорт, резервне копіювання та звіти</h2>
+    <p>Адміністратор інстансу несе відповідальність за належне зберігання резервних копій (<code>.zip</code>), згенерованих PDF-звітів, а також за налаштування HTTPS, зворотного проксі та прав доступу до файлу <code>instance.config.json</code>.</p>
+    <h2>4. Відмова від гарантій</h2>
+    <p>Програмне забезпечення надається «як є» (AS IS) відповідно до умов ліцензії MIT. Адміністратор інстансу самостійно відповідає за безперервність роботи, резервне копіювання бази даних та мережеву безпеку.</p>
+    <h2>5. Оператор інстансу</h2>
     <p><strong>{org}</strong>, 2026.{repo_html}</p>
     """
     return _render_legal_page("Умови використання", body, cfg)

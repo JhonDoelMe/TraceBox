@@ -5,6 +5,20 @@
 
 ---
 
+## [0.8.1] - 2026-12-16
+
+### Changed
+- **Industrial Graphite UI/UX & PWA Polish (`frontend/css/app.css`, `frontend/index.html`, `frontend/js/app.js`, `frontend/manifest.json`):**
+  - Уніфіковано темну та світлу палітри (Industrial Graphite `#141415` / `#19191b` / `#232325` і світла `#fafafa` / `#ffffff` / `#f4f4f5`) із делікатними `8%` hairlines, `tabular-nums` для KPI та лічильників, `:focus-visible` та кривою анімації `--ease-out`.
+  - Виправлено синтаксичний розрив блоку `.toast` у `frontend/css/app.css`.
+  - Замінено емодзі в навігації, шторці, панелі сповіщень, підвкладках налаштувань, профілі та футері на уніфіковану SVG-іконографію (`stroke-width="1.5"`).
+  - Синхронізовано `<meta name="theme-color">` і `manifest.json` (`#141415` / `#fafafa`), а також публічний хаб (`/downloads`, `/guides`) і юридичні сторінки (`/privacy`, `/terms`, `/license`).
+- **Політики, умови та документація (`backend/app/routers/legal.py`, `README.md`, `AGENTS.md`, `docs/*`):**
+  - Актуалізовано Політику конфіденційності (`/privacy`) та Умови використання (`/terms`): додано положення про Web Push VAPID-ключі, Zero-Leak скраббер, PDF-звіти, HMAC webhooks та відповідальність за резервні копії.
+  - Синхронізовано всі версії в коді, `sw.js` (`tracebox-v0.8.1`), `README.md`, `AGENTS.md` та `docs/*`.
+
+---
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

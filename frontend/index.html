@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="color-scheme" content="dark light" />
-  <meta name="theme-color" id="metaThemeColor" content="#0f172a" />
+  <meta name="theme-color" id="metaThemeColor" content="#141415" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="apple-mobile-web-app-title" content="TraceBox" />
@@ -22,11 +22,11 @@
         }
         document.documentElement.setAttribute("data-theme", effective);
         var meta = document.getElementById("metaThemeColor");
-        if (meta) meta.setAttribute("content", effective === "light" ? "#ffffff" : "#0f172a");
+        if (meta) meta.setAttribute("content", effective === "light" ? "#fafafa" : "#141415");
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/app.css?v=0.8.0" />
+  <link rel="stylesheet" href="/static/css/app.css?v=0.8.1" />
 </head>
 <body>
   <!-- PWA Install Top Banner (full-width header banner with "Пізніше") -->
@@ -54,7 +54,7 @@
           <img src="/static/icons/logo.svg" alt="TraceBox" width="48" height="48" />
           <div>
             <h1>Початкове налаштування</h1>
-            <p class="muted">Zero-.env майстер · <span class="js-app-version">v0.8.0</span></p>
+            <p class="muted">Zero-.env майстер · <span class="js-app-version">v0.8.1</span></p>
           </div>
         </div>
         <p class="muted" style="margin-bottom: 14px;">Створіть першого адміністратора та задайте параметри інстансу. Після завершення майстер автоматично вимкнеться.</p>
@@ -80,7 +80,7 @@
             <input id="setupContactEmail" type="email" maxlength="120" placeholder="admin@example.com" />
           </label>
           <div id="setupError" class="alert-error hidden"></div>
-          <button type="submit" class="btn btn-primary btn-full">🚀 Завершити налаштування</button>
+          <button type="submit" class="btn btn-primary btn-full">Завершити налаштування</button>
         </form>
       </div>
     </div>
@@ -94,7 +94,7 @@
           <img src="/static/icons/logo.svg" alt="TraceBox" width="48" height="48" />
           <div>
             <h1 class="js-brand-name">TraceBox</h1>
-            <p class="muted">Self-hosted error tracker · <span class="js-app-version">v0.8.0</span></p>
+            <p class="muted">Self-hosted error tracker · <span class="js-app-version">v0.8.1</span></p>
           </div>
         </div>
         <form id="loginForm" class="form-stack">
@@ -117,15 +117,15 @@
       <footer class="app-footer login-footer">
         <div class="footer-container">
           <div class="footer-links js-legal-links">
-            <a href="/downloads">📦 Плагіни</a>
+            <a href="/downloads">Плагіни</a>
             <span class="footer-dot">•</span>
-            <a href="/guides">📘 Інструкції</a>
+            <a href="/guides">Інструкції</a>
             <span class="footer-dot">•</span>
-            <a href="/license" target="_blank" rel="noopener">📜 Ліцензія MIT</a>
+            <a href="/license" target="_blank" rel="noopener">Ліцензія MIT</a>
             <span class="footer-dot">•</span>
-            <a href="/privacy" target="_blank" rel="noopener">🔒 Конфіденційність</a>
+            <a href="/privacy" target="_blank" rel="noopener">Конфіденційність</a>
             <span class="footer-dot">•</span>
-            <a href="/terms" target="_blank" rel="noopener">📄 Умови використання</a>
+            <a href="/terms" target="_blank" rel="noopener">Умови використання</a>
           </div>
           <div class="footer-copy js-footer-copy">© TraceBox Self-Hosted, 2026</div>
         </div>
@@ -140,29 +140,29 @@
       <div class="drawer-brand">
         <img src="/static/icons/logo.svg" alt="TraceBox" width="28" height="28" />
         <strong class="js-brand-name">TraceBox</strong>
-        <span class="version-chip js-app-version">v0.8.0</span>
+        <span class="version-chip js-app-version">v0.8.1</span>
       </div>
-      <button id="drawerCloseBtn" class="icon-btn" type="button" aria-label="Закрити меню">✕</button>
+      <button id="drawerCloseBtn" class="icon-btn" type="button" aria-label="Закрити меню"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
     <div class="drawer-user-card">
       <span class="muted">Обліковий запис</span>
       <strong id="drawerUserLabel">—</strong>
     </div>
     <nav class="drawer-nav">
-      <button class="drawer-item active" data-tab="issues">🐞 Помилки</button>
-      <button class="drawer-item" data-tab="projects">🔑 Проєкти та ключі</button>
-      <button class="drawer-item" data-tab="reports">📄 Звіти (PDF)</button>
-      <button class="drawer-item js-admin-only hidden" data-tab="settings">⚙️ Налаштування</button>
-      <button class="drawer-item" data-tab="profile">👤 Профіль</button>
-      <a class="drawer-item" href="/downloads">📦 Плагіни та Завантаження</a>
-      <a class="drawer-item" href="/guides">📘 Інструкції</a>
+      <button class="drawer-item active" data-tab="issues"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m8 2 1.88 1.88M14.12 3.88 16 2M9 7.13v-1a3 3 0 1 1 6 0v1"/><path d="M12 20c-3.3 0-6-2.7-6-6v-3a4 4 0 0 1 4-4h4a4 4 0 0 1 4 4v3c0 3.3-2.7 6-6 6Z"/><path d="M12 20v-9M6.53 9C4.6 8.8 3 7.1 3 5M6 13H2M3 21c0-2.1 1.7-3.9 3.8-4M20.97 5c0 2.1-1.6 3.8-3.5 4M22 13h-4M17.2 17c2.1.1 3.8 1.9 3.8 4"/></svg> Помилки</button>
+      <button class="drawer-item" data-tab="projects"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/></svg> Проєкти та ключі</button>
+      <button class="drawer-item" data-tab="reports"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4M10 9H8M16 13H8M16 17H8"/></svg> Звіти (PDF)</button>
+      <button class="drawer-item js-admin-only hidden" data-tab="settings"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg> Налаштування</button>
+      <button class="drawer-item" data-tab="profile"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg> Профіль</button>
+      <a class="drawer-item" href="/downloads"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Плагіни та Завантаження</a>
+      <a class="drawer-item" href="/guides"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg> Інструкції</a>
     </nav>
     <div class="drawer-section">
       <div class="muted" style="margin-bottom: 8px;">Тема оформлення</div>
       <div class="theme-segmented" id="drawerThemeGroup">
-        <button type="button" class="pill" data-theme-set="auto">🌓 Авто</button>
-        <button type="button" class="pill" data-theme-set="dark">🌙 Темна</button>
-        <button type="button" class="pill" data-theme-set="light">☀️ Світла</button>
+        <button type="button" class="pill" data-theme-set="auto">Авто</button>
+        <button type="button" class="pill" data-theme-set="dark">Темна</button>
+        <button type="button" class="pill" data-theme-set="light">Світла</button>
       </div>
     </div>
     <div class="drawer-footer">
@@ -175,11 +175,11 @@
     <header class="app-header">
       <div class="header-inner">
         <div class="header-left">
-          <button id="mobileMenuBtn" class="icon-btn mobile-only" type="button" aria-label="Відкрити меню">☰</button>
+          <button id="mobileMenuBtn" class="icon-btn mobile-only" type="button" aria-label="Відкрити меню"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg></button>
           <a href="#issues" class="brand-link" id="brandHomeLink">
             <img src="/static/icons/logo.svg" alt="TraceBox" width="28" height="28" />
             <span class="brand-name js-brand-name">TraceBox</span>
-            <span class="version-chip js-app-version">v0.8.0</span>
+            <span class="version-chip js-app-version">v0.8.1</span>
           </a>
         </div>
 
@@ -189,17 +189,17 @@
           <button class="nav-tab" data-tab="reports">Звіти</button>
           <button class="nav-tab js-admin-only hidden" data-tab="settings">Налаштування</button>
           <button class="nav-tab" data-tab="profile">Профіль</button>
-          <a class="nav-tab" href="/downloads" style="text-decoration:none;">📦 Плагіни</a>
-          <a class="nav-tab" href="/guides" style="text-decoration:none;">📘 Інструкції</a>
+          <a class="nav-tab" href="/downloads" style="text-decoration:none;">Плагіни</a>
+          <a class="nav-tab" href="/guides" style="text-decoration:none;">Інструкції</a>
         </nav>
 
         <div class="header-right">
-          <button id="notifBellBtn" class="btn btn-ghost btn-sm bell-btn" type="button" title="Центр сповіщень">
-            🔔
+          <button id="notifBellBtn" class="btn btn-ghost btn-sm bell-btn" type="button" title="Центр сповіщень" aria-label="Центр сповіщень">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>
             <span id="notifBadge" class="bell-badge hidden">0</span>
           </button>
           <span id="currentUserBadge" class="user-pill desktop-only"></span>
-          <button id="themeToggleBtn" class="btn btn-ghost btn-sm" type="button" title="Змінити тему">🌓</button>
+          <button id="themeToggleBtn" class="btn btn-ghost btn-sm" type="button" title="Змінити тему">Авто</button>
           <button id="logoutBtn" class="btn btn-ghost btn-sm desktop-only" type="button">Вийти</button>
         </div>
       </div>
@@ -208,10 +208,10 @@
     <!-- Notification Center Dropdown Panel -->
     <aside id="notifPanel" class="notif-panel hidden" aria-label="Центр сповіщень">
       <div class="notif-panel-head">
-        <strong>🔔 Сповіщення</strong>
+        <strong style="display:inline-flex;align-items:center;gap:6px;"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg> Сповіщення</strong>
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button id="notifMarkAllBtn" class="btn btn-ghost btn-sm" type="button">✓ Прочитано</button>
-          <button id="notifCloseBtn" class="icon-btn" type="button" aria-label="Закрити">✕</button>
+          <button id="notifMarkAllBtn" class="btn btn-ghost btn-sm" type="button">Прочитано</button>
+          <button id="notifCloseBtn" class="icon-btn" type="button" aria-label="Закрити"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
         </div>
       </div>
       <div id="notifList" class="notif-panel-body">
@@ -219,10 +219,10 @@
       </div>
       <div class="notif-panel-foot">
         <div style="display:flex;gap:6px;flex-wrap:wrap;">
-          <button id="notifPushToggleBtn" class="btn btn-secondary btn-sm" type="button">📲 Увімкнути Push</button>
-          <button id="notifTestPushBtn" class="btn btn-ghost btn-sm" type="button">🧪 Тест</button>
+          <button id="notifPushToggleBtn" class="btn btn-secondary btn-sm" type="button">Увімкнути Push</button>
+          <button id="notifTestPushBtn" class="btn btn-ghost btn-sm" type="button">Тест</button>
         </div>
-        <button id="notifClearBtn" class="btn btn-ghost btn-sm" type="button">🗑️ Очистити</button>
+        <button id="notifClearBtn" class="btn btn-ghost btn-sm" type="button">Очистити</button>
       </div>
     </aside>
 
@@ -303,9 +303,9 @@
         <div class="detail-top-bar">
           <button id="backToIssuesBtn" class="btn btn-ghost btn-sm" type="button">← Назад до списку</button>
           <div class="detail-actions">
-            <button id="copyAiReportBtn" class="btn btn-secondary btn-sm" type="button">📋 Звіт для AI</button>
-            <button id="btnResolveIssue" class="btn btn-success btn-sm" type="button">✓ Вирішити</button>
-            <button id="btnResolveInRelease" class="btn btn-secondary btn-sm" type="button" title="Закрити до релізу: старі версії не викличуть фальшиву регресію">🏷️ До релізу</button>
+            <button id="copyAiReportBtn" class="btn btn-secondary btn-sm" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg> Звіт для AI</button>
+            <button id="btnResolveIssue" class="btn btn-success btn-sm" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Вирішити</button>
+            <button id="btnResolveInRelease" class="btn btn-secondary btn-sm" type="button" title="Закрити до релізу: старі версії не викличуть фальшиву регресію"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg> До релізу</button>
             <button id="btnIgnoreIssue" class="btn btn-secondary btn-sm" type="button">Ігнорувати</button>
             <button id="btnReopenIssue" class="btn btn-secondary btn-sm hidden" type="button">Перевідкрити</button>
             <button id="btnDeleteIssue" class="btn btn-danger btn-sm hidden" type="button">Видалити</button>
@@ -354,7 +354,7 @@
           <div class="card">
             <div class="card-header">
               <h2 id="keysPanelTitle">API-ключі проєкту</h2>
-              <button id="sendTestEventBtn" class="btn btn-secondary btn-sm hidden" type="button" title="Надіслати тестову помилку в цей проєкт">🧪 Тестова помилка</button>
+              <button id="sendTestEventBtn" class="btn btn-secondary btn-sm hidden" type="button" title="Надіслати тестову помилку в цей проєкт">Тестова помилка</button>
             </div>
             <div id="newKeyBanner" class="secret-banner hidden"></div>
             <div id="keysList" class="stack-sm">
@@ -379,7 +379,7 @@
             <div id="quickstartBox" class="divider-top hidden">
               <div class="card-header" style="margin-bottom: 8px;">
                 <h3 style="margin: 0;">Швидке підключення (Quickstart)</h3>
-                <button id="copySnippetBtn" class="btn btn-ghost btn-sm" type="button">📋 Копіювати</button>
+                <button id="copySnippetBtn" class="btn btn-ghost btn-sm" type="button">Копіювати</button>
               </div>
               <div class="status-pills" id="quickstartTabs" style="margin-bottom: 10px;">
                 <button type="button" class="pill active" data-lang="python">Python</button>
@@ -391,15 +391,15 @@
               </div>
               <pre id="quickstartCode" class="json-block"></pre>
               <div style="margin-top:8px;display:flex;gap:12px;flex-wrap:wrap;font-size:0.84rem;">
-                <a href="/downloads" target="_blank" rel="noopener">📦 Завантажити файли SDK / плагінів</a>
-                <a href="/guides" target="_blank" rel="noopener">📘 Повна інструкція підключення →</a>
+                <a href="/downloads" target="_blank" rel="noopener">Завантажити файли SDK / плагінів</a>
+                <a href="/guides" target="_blank" rel="noopener">Повна інструкція підключення →</a>
               </div>
             </div>
 
             <!-- Outbound Webhooks (HMAC + SSRF-safe) -->
             <div id="webhooksBox" class="divider-top hidden">
               <div class="card-header" style="margin-bottom: 8px;">
-                <h3 style="margin: 0;">🔔 Webhooks (HMAC-SHA256)</h3>
+                <h3 style="margin: 0;">Webhooks (HMAC-SHA256)</h3>
               </div>
               <div id="newWebhookBanner" class="secret-banner hidden"></div>
               <div id="webhooksList" class="stack-sm" style="margin-bottom: 12px;"></div>
@@ -422,8 +422,8 @@
       <section id="tabReports" class="tab-panel hidden">
         <div class="card" style="margin-bottom: 14px;">
           <div class="card-header">
-            <h2>📄 Звіти по помилках (PDF)</h2>
-            <button id="downloadReportPdfBtn" class="btn btn-primary btn-sm" type="button">📥 Завантажити PDF-звіт</button>
+            <h2>Звіти по помилках (PDF)</h2>
+            <button id="downloadReportPdfBtn" class="btn btn-primary btn-sm" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Завантажити PDF-звіт</button>
           </div>
           <p class="muted" style="margin-bottom: 12px;">Оберіть проєкт, період і фільтри — перегляньте зведення на екрані або завантажте готовий структурований A4 PDF-звіт.</p>
           <div class="toolbar" style="margin-bottom: 0;">
@@ -482,12 +482,12 @@
       <section id="tabSettings" class="tab-panel hidden">
         <div class="card" style="margin-bottom: 14px; padding: 12px 16px;">
           <div class="status-pills" id="settingsSubTabs" style="flex-wrap: wrap;">
-            <button type="button" class="pill active" data-subtab="branding">🎨 Брендинг і Legal</button>
-            <button type="button" class="pill" data-subtab="security">🛡️ Безпека і Маскування</button>
-            <button type="button" class="pill" data-subtab="notifications">🔔 Сповіщення</button>
-            <button type="button" class="pill" data-subtab="storage">🗄️ Сховище і Бекапи</button>
-            <button type="button" class="pill" data-subtab="users">👥 Користувачі</button>
-            <button type="button" class="pill" data-subtab="audit">📜 Аудит</button>
+            <button type="button" class="pill active" data-subtab="branding">Брендинг і Legal</button>
+            <button type="button" class="pill" data-subtab="security">Безпека і Маскування</button>
+            <button type="button" class="pill" data-subtab="notifications">Сповіщення</button>
+            <button type="button" class="pill" data-subtab="storage">Сховище і Бекапи</button>
+            <button type="button" class="pill" data-subtab="users">Користувачі</button>
+            <button type="button" class="pill" data-subtab="audit">Аудит</button>
           </div>
         </div>
 
@@ -495,7 +495,7 @@
           <!-- Sub-tab 1: Branding & Legal -->
           <div id="subtab-branding" class="settings-subpanel card" style="max-width: 780px; margin: 0 auto;">
             <div class="card-header">
-              <h2>🎨 Брендинг, URL та юридичні реквізити</h2>
+              <h2>Брендинг, URL та юридичні реквізити</h2>
             </div>
             <p class="muted" style="margin-bottom: 14px;">Усі назви, адреси та контакти зберігаються в БД — жодних зашитих доменів у коді. Зміни діють миттєво.</p>
             <div class="form-stack">
@@ -524,7 +524,7 @@
                 </label>
               </div>
               <div>
-                <button type="submit" class="btn btn-primary">💾 Зберегти параметри</button>
+                <button type="submit" class="btn btn-primary">Зберегти параметри</button>
               </div>
             </div>
           </div>
@@ -533,7 +533,7 @@
           <div id="subtab-security" class="settings-subpanel hidden" style="max-width: 820px; margin: 0 auto;">
             <div class="card" style="margin-bottom: 14px;">
               <div class="card-header">
-                <h2>🛡️ Ліміти, ключі та Zero-Leak скраббер</h2>
+                <h2>Ліміти, ключі та Zero-Leak скраббер</h2>
               </div>
               <p class="muted" style="margin-bottom: 14px;">TraceBox автоматично маскує JWT, Bearer/Basic, URL-паролі, Telegram/Google/AWS/GitHub/Stripe/OpenAI ключі, PEM-ключі, query-секрети та номери платіжних карток на <code>[REDACTED]</code> ще до запису в БД.</p>
               <div class="form-stack">
@@ -562,20 +562,20 @@
                   <textarea id="setCustomScrubPatterns" rows="3" maxlength="4000" placeholder="my_internal_secret_prefix&#10;corp_token_"></textarea>
                 </label>
                 <div>
-                  <button type="submit" class="btn btn-primary">💾 Зберегти налаштування безпеки</button>
+                  <button type="submit" class="btn btn-primary">Зберегти налаштування безпеки</button>
                 </div>
               </div>
             </div>
 
             <div class="card">
               <div class="card-header">
-                <h2>🧪 Тестер Zero-Leak маскування</h2>
+                <h2>Тестер Zero-Leak маскування</h2>
               </div>
               <p class="muted" style="margin-bottom: 10px;">Вставте тестовий рядок або JSON із секретами (паролі, JWT, URL, API-ключі) — перевірте, як сервер замаскує дані перед збереженням.</p>
               <div class="form-stack">
                 <textarea id="sanitizerSampleInput" rows="3" placeholder='{"url": "postgresql://admin:MyPass123@db:5432/app", "auth": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig123456789", "key": "tbx_1234567890abcdefghij"}'></textarea>
                 <div>
-                  <button id="testSanitizerBtn" type="button" class="btn btn-secondary btn-sm">🧪 Перевірити маскування</button>
+                  <button id="testSanitizerBtn" type="button" class="btn btn-secondary btn-sm">Перевірити маскування</button>
                 </div>
                 <pre id="sanitizerTestOutput" class="json-block hidden"></pre>
               </div>
@@ -585,7 +585,7 @@
           <!-- Sub-tab 2b: Notifications & Web Push Rules -->
           <div id="subtab-notifications" class="settings-subpanel hidden card" style="max-width: 780px; margin: 0 auto;">
             <div class="card-header">
-              <h2>🔔 Правила сповіщень (Центр сповіщень + Web Push VAPID)</h2>
+              <h2>Правила сповіщень (Центр сповіщень + Web Push VAPID)</h2>
             </div>
             <p class="muted" style="margin-bottom: 14px;">VAPID-ключі для браузерних та PWA Web Push генеруються автоматично і зберігаються зашифрованими в БД (Zero-`.env`).</p>
             <div class="form-stack">
@@ -617,7 +617,7 @@
                 </label>
               </div>
               <div>
-                <button type="submit" class="btn btn-primary">💾 Зберегти правила сповіщень</button>
+                <button type="submit" class="btn btn-primary">Зберегти правила сповіщень</button>
               </div>
             </div>
           </div>
@@ -626,19 +626,19 @@
           <div id="subtab-storage" class="settings-subpanel hidden" style="max-width: 820px; margin: 0 auto;">
             <div class="card" style="margin-bottom: 14px;">
               <div class="card-header">
-                <h2>🗄️ Стан інфраструктури та БД</h2>
+                <h2>Стан інфраструктури та БД</h2>
                 <button id="refreshSystemBtn" class="btn btn-ghost btn-sm" type="button">↻ Оновити</button>
               </div>
               <div id="systemStatusGrid" class="kv-grid"></div>
               <div class="divider-top" style="display:flex;gap:8px;flex-wrap:wrap;">
-                <button id="runMaintenanceBtn" class="btn btn-secondary btn-sm" type="button">🧹 Очистити й стиснути БД</button>
-                <button id="downloadBackupBtn" class="btn btn-primary btn-sm" type="button">💾 Завантажити бекап (.zip)</button>
+                <button id="runMaintenanceBtn" class="btn btn-secondary btn-sm" type="button">Очистити й стиснути БД</button>
+                <button id="downloadBackupBtn" class="btn btn-primary btn-sm" type="button">Завантажити бекап (.zip)</button>
               </div>
             </div>
 
             <div class="card">
               <div class="card-header">
-                <h2>⏳ Політика зберігання даних (Retention)</h2>
+                <h2>Політика зберігання даних (Retention)</h2>
               </div>
               <div class="form-stack">
                 <div class="two-col-compact">
@@ -652,7 +652,7 @@
                   </label>
                 </div>
                 <div>
-                  <button type="submit" class="btn btn-primary btn-sm">💾 Зберегти політику</button>
+                  <button type="submit" class="btn btn-primary btn-sm">Зберегти політику</button>
                 </div>
               </div>
             </div>
@@ -662,7 +662,7 @@
         <!-- Sub-tab 4: Users Management -->
         <div id="subtab-users" class="settings-subpanel hidden" style="max-width: 780px; margin: 0 auto;">
           <div id="adminUsersCard" class="card">
-            <div class="card-header"><h2>👥 Користувачі системи</h2></div>
+            <div class="card-header"><h2>Користувачі системи</h2></div>
             <div id="usersList" class="stack-sm"></div>
             <div class="divider-top">
               <h3>Додати користувача</h3>
@@ -683,7 +683,7 @@
         <div id="subtab-audit" class="settings-subpanel hidden" style="max-width: 900px; margin: 0 auto;">
           <div class="card">
             <div class="card-header">
-              <h2>📜 Журнал аудиту безпеки</h2>
+              <h2>Журнал аудиту безпеки</h2>
               <button id="refreshAuditBtn" class="btn btn-ghost btn-sm" type="button">↻ Оновити</button>
             </div>
             <div style="margin-bottom: 12px;">
@@ -701,35 +701,35 @@
         <div class="two-col">
           <div class="card">
             <div class="card-header">
-              <h2>👤 Обліковий запис</h2>
+              <h2>Обліковий запис</h2>
               <span id="profileRoleBadge" class="badge badge-info">—</span>
             </div>
             <div id="profileSummaryGrid" class="kv-grid"></div>
             <div class="divider-top">
               <div class="muted" style="margin-bottom: 8px;">Web Push сповіщення (браузер / PWA)</div>
               <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-                <button id="profilePushToggleBtn" type="button" class="btn btn-secondary btn-sm">📲 Увімкнути Web Push</button>
-                <button id="profileTestPushBtn" type="button" class="btn btn-ghost btn-sm">🧪 Надіслати тест</button>
+                <button id="profilePushToggleBtn" type="button" class="btn btn-secondary btn-sm">Увімкнути Web Push</button>
+                <button id="profileTestPushBtn" type="button" class="btn btn-ghost btn-sm">Надіслати тест</button>
                 <span id="profilePushStatus" class="muted"></span>
               </div>
             </div>
             <div class="divider-top">
               <div class="muted" style="margin-bottom: 8px;">Тема оформлення</div>
               <div class="theme-segmented" id="profileThemeGroup">
-                <button type="button" class="pill" data-theme-set="auto">🌓 Авто</button>
-                <button type="button" class="pill" data-theme-set="dark">🌙 Темна</button>
-                <button type="button" class="pill" data-theme-set="light">☀️ Світла</button>
+                <button type="button" class="pill" data-theme-set="auto">Авто</button>
+                <button type="button" class="pill" data-theme-set="dark">Темна</button>
+                <button type="button" class="pill" data-theme-set="light">Світла</button>
               </div>
             </div>
           </div>
 
           <div class="card">
             <div class="card-header">
-              <h2>🔐 Поточна сесія та пароль</h2>
+              <h2>Поточна сесія та пароль</h2>
             </div>
             <div id="profileSessionGrid" class="kv-grid" style="margin-bottom: 12px;"></div>
             <div style="margin-bottom: 14px;">
-              <button id="logoutAllBtn" type="button" class="btn btn-danger btn-sm">🚪 Завершити всі активні сесії</button>
+              <button id="logoutAllBtn" type="button" class="btn btn-danger btn-sm">Завершити всі активні сесії</button>
             </div>
             <div class="divider-top">
               <h3>Зміна пароля</h3>
@@ -750,7 +750,7 @@
 
         <div class="card" style="margin-top: 14px;">
           <div class="card-header">
-            <h2>🕒 Моя остання активність</h2>
+            <h2>Моя остання активність</h2>
             <button id="refreshProfileBtn" class="btn btn-ghost btn-sm" type="button">↻ Оновити</button>
           </div>
           <div id="profileActivityList" class="stack-sm">
@@ -767,17 +767,17 @@
           <span class="status-metric">
             <span class="status-pulse-dot" aria-hidden="true"></span>
             <strong class="js-brand-name">TraceBox</strong>
-            <span class="version-chip js-app-version">v0.8.0</span>
+            <span class="version-chip js-app-version">v0.8.1</span>
           </span>
           <span class="footer-dot">•</span>
           <span class="status-metric muted">Self-Hosted Error Tracker</span>
         </div>
         <div class="footer-links js-legal-links">
-          <a href="/license" target="_blank" rel="noopener">📜 Ліцензія MIT</a>
+          <a href="/license" target="_blank" rel="noopener">Ліцензія MIT</a>
           <span class="footer-dot">•</span>
-          <a href="/privacy" target="_blank" rel="noopener">🔒 Конфіденційність</a>
+          <a href="/privacy" target="_blank" rel="noopener">Конфіденційність</a>
           <span class="footer-dot">•</span>
-          <a href="/terms" target="_blank" rel="noopener">📄 Умови використання</a>
+          <a href="/terms" target="_blank" rel="noopener">Умови використання</a>
         </div>
         <div class="footer-copy js-footer-copy">© TraceBox Self-Hosted, 2026</div>
       </div>
@@ -785,6 +785,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/app.js?v=0.8.0"></script>
+  <script src="/static/js/app.js?v=0.8.1"></script>
 </body>
 </html>

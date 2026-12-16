@@ -1,4 +1,4 @@
-# Розгортання, конфігурація та безпека TraceBox (`v0.6.0`)
+# Розгортання, конфігурація та безпека TraceBox (`v0.8.1`)
 
 ---
 
@@ -31,11 +31,11 @@ curl -s http://127.0.0.1:8095/health/ready
 
 ```bash
 python scripts/build_install_zip.py
-# Результат: dist/tracebox-v0.6.0-install.zip + dist/tracebox-v0.6.0-install.zip.sha256
+# Результат: dist/tracebox-v0.8.1-install.zip + dist/tracebox-v0.8.1-install.zip.sha256
 ```
 
 На цільовій машині (потрібен Python 3.11+):
-- Розпакуйте архів і перевірте `sha256sum -c tracebox-v0.6.0-install.zip.sha256`.
+- Розпакуйте архів і перевірте `sha256sum -c tracebox-v0.8.1-install.zip.sha256`.
 - Запустіть `./start.sh` (Linux/macOS) або `.\start.ps1` (Windows) — скрипт автоматично створить `.venv`, встановить залежності, виконає міграції `alembic upgrade head` і запустить `uvicorn`.
 
 ### Варіант C — Масштабування з PostgreSQL та Redis
