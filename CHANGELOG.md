@@ -5,6 +5,31 @@
 
 ---
 
+## [0.8.2] - 2026-12-16
+
+### Security & Reliability (Production Hardening Audit)
+- **HIGH-01 — Потокове обмеження HTTP body та захист від decompression bombs (`backend/app/services/http_limits.py`, `routers/ingest.py`, `routers/sentry.py`):**
+  - Замінено `request.body()` на потокове `read_body_limited()`: миттєве відхилення при перевищенні `Content-Length`, переривання chunked-потоку при перевищенні ліміту (захист від підміни `Content-Length`), відхилення ланцюгових `Content-Encoding` (`415`) та інкрементальна обмежена декомпресія `gzip`/`deflate`.
+- **HIGH-02 — Атомарна ініціалізація першого адміністратора (`backend/app/services/bootstrap.py`, `routers/setup.py`):**
+  - Впроваджено `create_initial_admin_atomic()` із первинним ключем-вартовим `_initial_admin_initialized` у `instance_settings`, `BEGIN IMMEDIATE` (SQLite) та `pg_advisory_xact_lock` (PostgreSQL). Виключено race condition при паралельних запитах на `/api/v1/setup/complete` і багатоворкерному старті; `bcrypt` виконується поза транзакційним блокуванням.
+- **MEDIUM-01 — Захист від SSRF і DNS Rebinding (`backend/app/services/webhooks.py`, `routers/notifications.py`, `services/notifications.py`):**
+  - Реалізовано `_PinnedIPNetworkBackend` (`httpcore.AnyIOBackend`), що закріплює TCP-з'єднання за перевіреним IP із первинного DNS-резолву (без повторного DNS-запиту) зі збереженням `Host`, TLS SNI та перевірки сертифіката; додано блокування `not ip.is_global`, CGNAT, IPv4-mapped IPv6 (`::ffff:*`), 6to4/Teredo та змішаних DNS-відповідей; додано SSRF-перевірку Web Push `endpoint`.
+- **Ідемпотентність подій та конкурентність (`backend/app/services/ingest.py`):**
+  - Повторна доставка події з тим самим `event_id` повертає `202` (`status: "duplicate"`) без `HTTP 500` та без подвійного інкременту `events_count`, із міжпроєктною ізоляцією.
+  - Конкурентний `_upsert_issue` використовує `SAVEPOINT` (`begin_nested`) та атомарний SQL-інкремент `Issue.events_count + 1`.
+- **Надійність Webhooks і фонових задач (`services/webhooks.py`, `services/notifications.py`, `main.py`):**
+  - Додано 3 спроби доставки webhook з експоненційним backoff на `429`/`5xx`/мережевих збоях, стабільний заголовок `X-TraceBox-Delivery`, утримання сильних посилань на фонові задачі та graceful shutdown drain у `lifespan`.
+- **XSS, CSRF, Proxy та Auth Hardening (`schemas.py`, `main.py`, `routers/auth.py`, `deps.py`, `services/security.py`, `routers/legal.py`, `routers/public_hub.py`):**
+  - Валідація `http://`/`https://` для `public_url` і `repo_url` на всіх шарах; обмеження довіри до `X-Forwarded-Host`/`X-Forwarded-Proto` через `trusted_proxies` + `Referer`-перевірка CSRF; constant-time dummy bcrypt при невідомому логіні; мікросекундний `iat_us` для миттєвого повторного входу після `logout-all`.
+- **Продуктивність, БД, SDK, Frontend і DevOps:**
+  - Замінено завантаження всіх подій у RAM на SQL `GROUP BY` у `services/reports.py` (O(1) RAM, прибрано 11 `fpdf2` deprecation warnings); атомарний Lua-скрипт Redis rate limiter; PostgreSQL `pool_pre_ping`/`pool_size`/`pool_recycle`; `alembic/env.py` підтягує `instance.config.json`; екранування `LIKE` wildcard-символів у пошуку Issues.
+  - Оновлено всі 4 SDK (`sdk/python`, `sdk/js`, `sdk/node`, `sdk/php`): ретраї зі збереженням `event_id`, `flush()`/`close()` (Node/Python), UUIDv4 `event_id` у Browser SDK, ланцюжок обробників та строгий TLS у PHP SDK.
+  - Frontend: `clearSessionState()` при виході, `safeHttpUrl()`, екранування SVG sparkline, автентифіковане завантаження PDF/ZIP через `fetch` + `Blob`.
+  - Docker/Nginx: `HEALTHCHECK /health/ready`, `FORWARDED_ALLOW_IPS`, `cap_drop: [ALL]`, `pids_limit: 128`, `tmpfs`, `X-Forwarded-Host`.
+- **Документація та тести:** Додано `AUDIT_REPORT.md`, `SECURITY_REPORT.md`, `FIXES_REPORT.md`, `PRODUCTION_READINESS.md` та 15 регресійних тестів (`backend/tests/test_v082_audit_hardening.py`, разом **59/59 passed, 0 warnings**).
+
+---
+
 ## [0.8.1] - 2026-12-16
 
 ### Changed

@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import hashlib
-from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from fpdf import FPDF
-from sqlalchemy import desc, select
+from fpdf.enums import XPos, YPos
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Event, Issue, IssueNote, Project
@@ -81,40 +81,83 @@ async def build_report_data(
 
     issues = list((await db.execute(iq.order_by(desc(Issue.events_count), desc(Issue.last_seen)))).scalars().all())
 
-    # Fetch events in period for accurate period event counts & breakdowns
-    eq = select(Event.issue_id, Event.project_id, Event.level, Event.environment, Event.release).where(
+    # Compute period counts & breakdowns via SQL GROUP BY (O(1) RAM regardless of event volume)
+    ev_filters = [
         Event.timestamp >= start_dt,
         Event.timestamp <= end_dt,
-    )
+    ]
     if project_id is not None:
-        eq = eq.where(Event.project_id == project_id)
+        ev_filters.append(Event.project_id == project_id)
     if environment:
-        eq = eq.where(Event.environment == environment)
+        ev_filters.append(Event.environment == environment)
     if level:
-        eq = eq.where(Event.level == level)
+        ev_filters.append(Event.level == level)
 
-    ev_rows = (await db.execute(eq)).all()
-    events_in_period = len(ev_rows)
-    ev_per_issue: Counter[int] = Counter()
-    by_level: Counter[str] = Counter()
-    by_env: Counter[str] = Counter()
-    by_release: Counter[str] = Counter()
-    by_project: Counter[str] = Counter()
+    events_in_period = int(
+        (await db.execute(select(func.count(Event.id)).where(*ev_filters))).scalar_one()
+    )
 
-    for r_issue_id, r_proj_id, r_lvl, r_env, r_rel in ev_rows:
-        ev_per_issue[r_issue_id] += 1
-        by_level[str(r_lvl or "error")] += 1
-        by_env[str(r_env or "production")] += 1
-        if r_rel:
-            by_release[str(r_rel)] += 1
-        p_obj = proj_map.get(r_proj_id)
-        by_project[p_obj.name if p_obj else f"Project #{r_proj_id}"] += 1
+    lvl_rows = (
+        await db.execute(
+            select(Event.level, func.count(Event.id))
+            .where(*ev_filters)
+            .group_by(Event.level)
+            .order_by(desc(func.count(Event.id)))
+        )
+    ).all()
+    by_level = {str(lvl or "error"): int(cnt) for lvl, cnt in lvl_rows}
 
-    # Load notes for top 30 issues
+    env_rows = (
+        await db.execute(
+            select(Event.environment, func.count(Event.id))
+            .where(*ev_filters)
+            .group_by(Event.environment)
+            .order_by(desc(func.count(Event.id)))
+            .limit(10)
+        )
+    ).all()
+    by_env = {str(env or "production"): int(cnt) for env, cnt in env_rows}
+
+    rel_rows = (
+        await db.execute(
+            select(Event.release, func.count(Event.id))
+            .where(*ev_filters, Event.release.is_not(None), Event.release != "")
+            .group_by(Event.release)
+            .order_by(desc(func.count(Event.id)))
+            .limit(10)
+        )
+    ).all()
+    by_release = {str(rel): int(cnt) for rel, cnt in rel_rows if rel}
+
+    proj_rows = (
+        await db.execute(
+            select(Event.project_id, func.count(Event.id))
+            .where(*ev_filters)
+            .group_by(Event.project_id)
+            .order_by(desc(func.count(Event.id)))
+            .limit(12)
+        )
+    ).all()
+    by_project = {
+        (proj_map[pid].name if pid in proj_map else f"Project #{pid}"): int(cnt)
+        for pid, cnt in proj_rows
+    }
+
+    # Load period event counts and notes ONLY for top 30 issues
     top_issues = issues[:30]
+    ev_per_issue: dict[int, int] = {}
     notes_by_issue: dict[int, list[dict[str, str]]] = {}
     if top_issues:
         top_ids = [i.id for i in top_issues]
+        top_ev_rows = (
+            await db.execute(
+                select(Event.issue_id, func.count(Event.id))
+                .where(*ev_filters, Event.issue_id.in_(top_ids))
+                .group_by(Event.issue_id)
+            )
+        ).all()
+        ev_per_issue = {int(iid): int(cnt) for iid, cnt in top_ev_rows}
+
         note_rows = (
             await db.execute(
                 select(IssueNote)
@@ -180,10 +223,10 @@ async def build_report_data(
             "regressions": regressions_cnt,
             "events_in_period": events_in_period,
         },
-        "by_level": dict(by_level.most_common()),
-        "by_project": dict(by_project.most_common(12)),
-        "by_environment": dict(by_env.most_common(10)),
-        "by_release": dict(by_release.most_common(10)),
+        "by_level": by_level,
+        "by_project": by_project,
+        "by_environment": by_env,
+        "by_release": by_release,
         "issues": items,
     }
 
@@ -234,7 +277,13 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
     pdf.rect(10, 10, 190, 26, style="F")
     pdf.set_xy(14, 13)
     pdf.set_font(font_family, "B", 15)
-    pdf.cell(0, 8, _safe_text(f"{instance_name} — Аналітичний звіт по помилках", has_unicode, 90), ln=True)
+    pdf.cell(
+        0,
+        8,
+        _safe_text(f"{instance_name} — Аналітичний звіт по помилках", has_unicode, 90),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
     pdf.set_x(14)
     pdf.set_font(font_family, "", 9)
     pdf.set_text_color(148, 163, 184)
@@ -242,7 +291,7 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
         f"Проєкт: {report_data['project_name']}  |  "
         f"Період: {report_data['period_start']} — {report_data['period_end']}"
     )
-    pdf.cell(0, 6, _safe_text(meta_line, has_unicode, 120), ln=True)
+    pdf.cell(0, 6, _safe_text(meta_line, has_unicode, 120), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
     pdf.set_x(14)
     pdf.cell(
         0,
@@ -252,7 +301,8 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
             has_unicode,
             120,
         ),
-        ln=True,
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
     )
 
     pdf.ln(8)
@@ -260,7 +310,13 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
 
     # Section 1: KPI Summary Grid
     pdf.set_font(font_family, "B", 11)
-    pdf.cell(0, 7, _safe_text("1. Ключові показники (KPI)", has_unicode), ln=True)
+    pdf.cell(
+        0,
+        7,
+        _safe_text("1. Ключові показники (KPI)", has_unicode),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
     kpi = report_data["kpi"]
     cards = [
         ("Всього Issues", str(kpi["total_issues"])),
@@ -280,7 +336,7 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
         pdf.set_xy(x + 2, y_top + 2)
         pdf.set_font(font_family, "", 7.5)
         pdf.set_text_color(71, 85, 105)
-        pdf.cell(card_w - 4, 4, _safe_text(label, has_unicode, 24), ln=True)
+        pdf.cell(card_w - 4, 4, _safe_text(label, has_unicode, 24), new_x=XPos.LMARGIN, new_y=YPos.NEXT)
         pdf.set_x(x + 2)
         pdf.set_font(font_family, "B", 12)
         pdf.set_text_color(15, 23, 42)
@@ -290,7 +346,13 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
 
     # Section 2: Breakdowns (Levels, Projects, Environments, Releases)
     pdf.set_font(font_family, "B", 11)
-    pdf.cell(0, 7, _safe_text("2. Розподіл подій за рівнями, проєктами та релізами", has_unicode), ln=True)
+    pdf.cell(
+        0,
+        7,
+        _safe_text("2. Розподіл подій за рівнями, проєктами та релізами", has_unicode),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
     pdf.set_font(font_family, "", 8.5)
     pdf.set_text_color(30, 41, 59)
 
@@ -312,13 +374,25 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
     # Section 3: Detailed Issues Table
     pdf.set_font(font_family, "B", 11)
     pdf.set_text_color(15, 23, 42)
-    pdf.cell(0, 7, _safe_text(f"3. Детальний перелік Issues (показано до 30 з {kpi['total_issues']})", has_unicode), ln=True)
+    pdf.cell(
+        0,
+        7,
+        _safe_text(f"3. Детальний перелік Issues (показано до 30 з {kpi['total_issues']})", has_unicode),
+        new_x=XPos.LMARGIN,
+        new_y=YPos.NEXT,
+    )
 
     issues = report_data["issues"]
     if not issues:
         pdf.set_font(font_family, "", 9)
         pdf.set_text_color(100, 116, 139)
-        pdf.cell(0, 8, _safe_text("За обраний період помилок не зафіксовано.", has_unicode), ln=True)
+        pdf.cell(
+            0,
+            8,
+            _safe_text("За обраний період помилок не зафіксовано.", has_unicode),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
     else:
         # Table header
         col_w = [12, 26, 74, 16, 22, 16, 24]
@@ -357,7 +431,18 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
             if item["culprit"] and item["culprit"] != "—":
                 pdf.set_font(font_family, "", 7)
                 pdf.set_text_color(71, 85, 105)
-                pdf.cell(190, 4.8, _safe_text(f"   Місце: {item['culprit']}  |  Реліз: {item['release']}  |  Середовище: {item['environment']}", has_unicode, 125), border="LRB", ln=True)
+                pdf.cell(
+                    190,
+                    4.8,
+                    _safe_text(
+                        f"   Місце: {item['culprit']}  |  Реліз: {item['release']}  |  Середовище: {item['environment']}",
+                        has_unicode,
+                        125,
+                    ),
+                    border="LRB",
+                    new_x=XPos.LMARGIN,
+                    new_y=YPos.NEXT,
+                )
                 pdf.set_text_color(15, 23, 42)
 
             for note in item.get("notes") or []:

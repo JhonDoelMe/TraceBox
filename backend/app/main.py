@@ -30,10 +30,12 @@ from app.routers import (
     webhooks as webhooks_router,
 )
 from app.services.bootstrap import ensure_initial_admin
+from app.services.notifications import drain_notification_tasks
 from app.services.redis_store import close_redis, init_redis
 from app.services.retention import purge_expired_events
-from app.services.security import SESSION_COOKIE_NAME
+from app.services.security import SESSION_COOKIE_NAME, is_trusted_proxy
 from app.services.settings import get_effective_settings, load_instance_settings
+from app.services.webhooks import drain_webhook_tasks
 
 logger = logging.getLogger("tracebox")
 
@@ -57,16 +59,20 @@ async def _retention_loop() -> None:
             logger.exception("Retention background loop failed")
 
 
-def _origin_matches_host(origin: str, request: Request) -> bool:
+def _origin_matches_host(origin: str, request: Request, trusted_proxies: str) -> bool:
     parsed = urlparse(origin.strip())
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         return False
-    req_host = (
-        request.headers.get("x-forwarded-host")
-        or request.headers.get("host")
-        or ""
-    ).split(",")[0].strip().lower()
-    return parsed.netloc.lower() == req_host
+    peer_ip = request.client.host if request.client else ""
+    if is_trusted_proxy(peer_ip, trusted_proxies):
+        req_host = (
+            request.headers.get("x-forwarded-host")
+            or request.headers.get("host")
+            or ""
+        ).split(",")[0].strip().lower()
+    else:
+        req_host = (request.headers.get("host") or "").split(",")[0].strip().lower()
+    return bool(req_host) and parsed.netloc.lower() == req_host
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -94,6 +100,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 await retention_task
             except asyncio.CancelledError:
                 pass
+            await drain_webhook_tasks(timeout=5.0)
+            await drain_notification_tasks(timeout=5.0)
             await close_redis()
             await dispose_engine()
 
@@ -112,7 +120,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.middleware("http")
     async def security_headers_and_csrf(request: Request, call_next):
-        # CSRF Origin verification for cookie-authenticated mutations (excluding API-key ingest)
+        # CSRF Origin/Referer verification for cookie-authenticated mutations (excluding API-key ingest)
         if (
             request.method in _MUTATING_METHODS
             and request.url.path.startswith("/api/v1/")
@@ -120,9 +128,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             and SESSION_COOKIE_NAME in request.cookies
         ):
             origin = request.headers.get("origin")
-            if origin and not _origin_matches_host(origin, request):
+            referer = request.headers.get("referer")
+            source = origin or referer
+            if source and not _origin_matches_host(source, request, cfg.trusted_proxies):
+                parsed_src = urlparse(source.strip())
+                src_origin = f"{parsed_src.scheme}://{parsed_src.netloc}".rstrip("/").lower()
                 allowed_ui = [o.rstrip("/").lower() for o in cfg.ui_origins_list]
-                if origin.rstrip("/").lower() not in allowed_ui:
+                if src_origin not in allowed_ui:
                     return JSONResponse(
                         status_code=403,
                         content={"detail": "CSRF origin mismatch"},

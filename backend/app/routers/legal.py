@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends
 from fastapi.responses import HTMLResponse
@@ -142,7 +143,9 @@ async def legal_terms(db: AsyncSession = Depends(get_db)) -> HTMLResponse:
     cfg = get_effective_settings()
     name = html.escape(str(cfg["instance_name"]))
     org = html.escape(str(cfg["org_name"]))
-    repo = str(cfg.get("repo_url") or "").strip()
+    raw_repo = str(cfg.get("repo_url") or "").strip()
+    parsed_repo = urlparse(raw_repo)
+    repo = raw_repo if parsed_repo.scheme in ("http", "https") and parsed_repo.netloc else ""
     repo_html = (
         f' Вихідний код: <a href="{html.escape(repo)}" target="_blank" rel="noopener">{html.escape(repo)}</a>.'
         if repo

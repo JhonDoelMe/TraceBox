@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.core.bootstrap import save_instance_config
 from app.database import get_db
-from app.models import User
 from app.schemas import (
     LoginResponse,
     SetupCompleteRequest,
@@ -15,13 +13,12 @@ from app.schemas import (
     UserResponse,
 )
 from app.services.audit import record_audit
+from app.services.bootstrap import create_initial_admin_atomic, is_instance_initialized
 from app.services.security import (
     SESSION_COOKIE_NAME,
     create_access_token,
-    hash_password,
     resolve_client_ip,
 )
-from app.services.settings import save_instance_settings
 
 router = APIRouter(prefix="/api/v1/setup", tags=["setup"])
 
@@ -29,9 +26,9 @@ router = APIRouter(prefix="/api/v1/setup", tags=["setup"])
 @router.get("/status", response_model=SetupStatusResponse)
 async def setup_status(db: AsyncSession = Depends(get_db)) -> SetupStatusResponse:
     settings = get_settings()
-    user_count = (await db.execute(select(func.count(User.id)))).scalar_one()
+    initialized = await is_instance_initialized(db)
     return SetupStatusResponse(
-        setup_required=(user_count == 0),
+        setup_required=(not initialized),
         version=settings.app_version,
         db_dialect=settings.db_dialect_label,
     )
@@ -44,34 +41,24 @@ async def complete_setup(
     response: Response,
     db: AsyncSession = Depends(get_db),
 ) -> LoginResponse:
-    """First-run Web Setup Wizard (works ONLY when zero users exist in the DB)."""
-    user_count = (await db.execute(select(func.count(User.id)))).scalar_one()
-    if user_count > 0:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Instance is already initialized",
-        )
-
+    """First-run Web Setup Wizard (atomically locked after first admin creation)."""
     settings = get_settings()
-    admin = User(
-        username=body.admin_username.strip(),
-        password_hash=hash_password(body.admin_password),
-        role="admin",
-        is_active=True,
-    )
-    db.add(admin)
-    await db.commit()
-    await db.refresh(admin)
-
-    await save_instance_settings(
+    admin = await create_initial_admin_atomic(
         db,
-        {
+        username=body.admin_username.strip(),
+        password=body.admin_password,
+        initial_settings={
             "instance_name": body.instance_name.strip(),
             "org_name": body.org_name.strip(),
             "public_url": (body.public_url or "").strip(),
             "contact_email": (body.contact_email or "").strip(),
         },
     )
+    if admin is None:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Instance is already initialized",
+        )
 
     try:
         save_instance_config({"setup_completed": True})

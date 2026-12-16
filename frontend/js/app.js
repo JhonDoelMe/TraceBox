@@ -8,7 +8,7 @@
     user: null,
     publicConfig: {
       instance_name: "TraceBox",
-      version: "0.3.0",
+      version: "0.8.2",
       public_url: "",
       org_name: "TraceBox Self-Hosted",
       contact_email: "",
@@ -43,6 +43,18 @@
       .replaceAll(">", "&gt;")
       .replaceAll('"', "&quot;")
       .replaceAll("'", "&#39;");
+  }
+
+  function safeHttpUrl(value) {
+    const raw = String(value || "").trim();
+    if (!raw) return "";
+    try {
+      const parsed = new URL(raw);
+      if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+        return parsed.href;
+      }
+    } catch (_) {}
+    return "";
   }
 
   let toastTimer = null;
@@ -111,10 +123,10 @@
     if (!cfg) return;
     state.publicConfig = { ...state.publicConfig, ...cfg };
     const name = state.publicConfig.instance_name || "TraceBox";
-    const ver = `v${state.publicConfig.version || "0.3.0"}`;
+    const ver = `v${state.publicConfig.version || "0.8.2"}`;
     const org = state.publicConfig.org_name || "TraceBox Self-Hosted";
     const email = (state.publicConfig.contact_email || "").trim();
-    const repo = (state.publicConfig.repo_url || "").trim();
+    const repo = safeHttpUrl(state.publicConfig.repo_url);
 
     document.title = `${name} — Error Tracker`;
     document.querySelectorAll(".js-brand-name").forEach((el) => { el.textContent = name; });
@@ -276,8 +288,27 @@
   }
 
   /* Auth & Shell */
-  function showSetup() {
+  function clearSessionState() {
     state.user = null;
+    state.projects = [];
+    state.selectedProjectId = null;
+    state.issuesItems = [];
+    state.selectedIssueIds.clear();
+    state.currentIssueDetail = null;
+    state.currentEventsList = [];
+    state.currentEventDetail = null;
+    state.currentNotes = [];
+    state.revealedKeys.clear();
+    if (notifPollTimer) {
+      clearInterval(notifPollTimer);
+      notifPollTimer = null;
+    }
+    $("notifPanel")?.classList.add("hidden");
+    $("notifBadge")?.classList.add("hidden");
+  }
+
+  function showSetup() {
+    clearSessionState();
     closeDrawer();
     $("appShell").classList.add("hidden");
     $("loginView").classList.add("hidden");
@@ -285,7 +316,7 @@
   }
 
   function showLogin() {
-    state.user = null;
+    clearSessionState();
     closeDrawer();
     $("appShell").classList.add("hidden");
     $("setupView").classList.add("hidden");
@@ -1261,7 +1292,7 @@
         const x = i * (barW + 2);
         const y = height - h;
         const fill = b.count > 0 ? "#38bdf8" : "#1e293b";
-        return `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="2" fill="${fill}"><title>${b.hour} UTC: ${b.count}</title></rect>`;
+        return `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="2" fill="${fill}"><title>${escapeHtml(b.hour)} UTC: ${escapeHtml(b.count)}</title></rect>`;
       })
       .join("");
     return `<svg class="sparkline-svg" viewBox="0 0 ${width} ${height}" preserveAspectRatio="none">${rects}</svg>`;
@@ -1592,7 +1623,7 @@
       switchTab("issues");
     });
 
-    document.querySelectorAll(".nav-tab, .drawer-item").forEach((btn) => {
+    document.querySelectorAll(".nav-tab[data-tab], .drawer-item[data-tab]").forEach((btn) => {
       btn.addEventListener("click", () => switchTab(btn.dataset.tab));
     });
 
@@ -1993,10 +2024,38 @@
     ["repProject", "repDays", "repStatus", "repLevel"].forEach((id) => {
       if ($(id)) $(id).addEventListener("change", loadReportPreview);
     });
+    async function downloadAuthenticatedFile(url, fallbackName) {
+      try {
+        const resp = await fetch(url, { credentials: "same-origin" });
+        if (resp.status === 401) {
+          showLogin();
+          return;
+        }
+        if (!resp.ok) {
+          const errData = await resp.json().catch(() => null);
+          throw new Error(errData?.detail || `HTTP ${resp.status}`);
+        }
+        const blob = await resp.blob();
+        const cd = resp.headers.get("Content-Disposition") || "";
+        const match = cd.match(/filename="?([^";]+)"?/i);
+        const filename = match ? match[1] : fallbackName;
+        const objUrl = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = objUrl;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(objUrl), 10000);
+      } catch (err) {
+        showToast(err.message || "Не вдалося завантажити файл");
+      }
+    }
+
     if ($("downloadReportPdfBtn")) {
       $("downloadReportPdfBtn").addEventListener("click", () => {
         const qs = buildReportQueryString();
-        window.location.href = `/api/v1/reports/export-pdf?${qs}`;
+        downloadAuthenticatedFile(`/api/v1/reports/export-pdf?${qs}`, "tracebox-report.pdf");
       });
     }
     window.addEventListener("hashchange", handleIssueHashDeepLink);
@@ -2012,7 +2071,7 @@
     });
 
     $("downloadBackupBtn").addEventListener("click", () => {
-      window.location.href = "/api/v1/system/backup";
+      downloadAuthenticatedFile("/api/v1/system/backup", "tracebox-backup.zip");
     });
 
     $("changePasswordForm").addEventListener("submit", async (e) => {

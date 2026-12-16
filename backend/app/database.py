@@ -34,13 +34,20 @@ def create_engine_from_settings(settings: Settings | None = None) -> AsyncEngine
     cfg = settings or get_settings()
     cfg.ensure_sqlite_dir()
     is_sqlite = cfg.database_url.startswith("sqlite")
-    connect_args = {"timeout": 15} if is_sqlite else {}
-    engine = create_async_engine(
-        cfg.database_url,
-        echo=False,
-        future=True,
-        connect_args=connect_args,
-    )
+    engine_kwargs: dict[str, Any] = {
+        "echo": False,
+        "future": True,
+        "pool_pre_ping": True,
+    }
+    if is_sqlite:
+        engine_kwargs["connect_args"] = {"timeout": 15}
+    else:
+        # Production connection pooling for PostgreSQL / external RDBMS
+        engine_kwargs["pool_size"] = 10
+        engine_kwargs["max_overflow"] = 20
+        engine_kwargs["pool_recycle"] = 1800
+        engine_kwargs["pool_timeout"] = 30
+    engine = create_async_engine(cfg.database_url, **engine_kwargs)
     if is_sqlite:
         event.listen(engine.sync_engine, "connect", _configure_sqlite_pragmas)
     return engine

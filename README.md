@@ -1,6 +1,6 @@
 # TraceBox
 
-[![Version](https://img.shields.io/badge/version-0.8.1-0ea5e9.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-0.8.2-0ea5e9.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%2B-3776ab.svg)](backend/pyproject.toml)
 [![FastAPI](https://img.shields.io/badge/FastAPI-async-009688.svg)](backend/app/main.py)
@@ -11,7 +11,7 @@
 
 ---
 
-## Основні можливості (`v0.8.1`)
+## Основні можливості (`v0.8.2`)
 
 - **Zero-`.env` + Web Setup Wizard (`/setup`):** автогенерація криптостійкого `SECRET_KEY` у `data/instance.config.json` (`chmod 0600`), налаштування першого адміністратора через веб-інтерфейс і зберігання всіх параметрів брендингу, політик та лімітів у БД (`instance_settings`) без хардкоду доменів чи шляхів.
 - **Сумісність із Sentry SDK:** прийом `POST /api/{project_id}/envelope/` (`gzip`/`deflate` із захистом від zip-bomb) і `POST /api/{project_id}/store/`, автоматичний **Sentry DSN** (`https://<key>@<host>/<project_id>`) у картці кожного API-ключа.
@@ -46,11 +46,15 @@
 
 | Документ | Опис |
 |---|---|
-| [CHANGELOG.md](CHANGELOG.md) | Повна історія релізів від `v0.1.0` до `v0.8.1` |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Архітектура, 11 моделей БД, міграції Alembic `001`–`005`, пайплайн інгесту й Zero-`.env` |
+| [CHANGELOG.md](CHANGELOG.md) | Повна історія релізів від `v0.1.0` до `v0.8.2` |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Архітектура, 13 моделей БД, міграції Alembic `001`–`007`, пайплайн інгесту й Zero-`.env` |
 | [docs/API_REFERENCE.md](docs/API_REFERENCE.md) | Повний довідник REST API (усі ендпоінти, авторизація, схеми, коди відповідей) |
-| [docs/SDK_AND_INTEGRATION.md](docs/SDK_AND_INTEGRATION.md) | Підключення через Sentry SDK, Python SDK, JS SDK, cURL та прийом HMAC Webhooks |
+| [docs/SDK_AND_INTEGRATION.md](docs/SDK_AND_INTEGRATION.md) | Підключення через Sentry SDK, Python/JS/Node/PHP SDK, cURL та прийом HMAC Webhooks |
 | [docs/DEPLOYMENT_AND_SECURITY.md](docs/DEPLOYMENT_AND_SECURITY.md) | Розгортання (Docker, `install.zip`, Nginx, PostgreSQL/Redis), бекапи та модель безпеки |
+| [AUDIT_REPORT.md](AUDIT_REPORT.md) | Незалежний технічний аудит та реєстр виправлених дефектів (`v0.8.2`) |
+| [SECURITY_REPORT.md](SECURITY_REPORT.md) | Модель загроз, перевірені механізми захисту та залишкові ризики |
+| [FIXES_REPORT.md](FIXES_REPORT.md) | Перелік змінених файлів, технічних рішень і регресійних тестів |
+| [PRODUCTION_READINESS.md](PRODUCTION_READINESS.md) | Чекліст готовності до Production, змінні середовища, Docker/Nginx/PG/Redis та Backup/Restore |
 | [AGENTS.md](AGENTS.md) | Правила розробки, тестування й релізів для розробників і ШІ-агентів |
 
 ---

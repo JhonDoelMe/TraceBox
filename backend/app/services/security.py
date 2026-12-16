@@ -18,6 +18,9 @@ JWT_ALGORITHM = "HS256"
 SESSION_COOKIE_NAME = "tracebox_session"
 API_KEY_REVEAL_HOURS = 48
 
+# Pre-computed dummy bcrypt hash (12 rounds) for constant-time auth checks when user does not exist
+_DUMMY_PASSWORD_HASH = "$2b$12$C6UzMDM.H6dfI/f/IKxGhu6S3e7s8B6y6h5F7P1T7F2yG9V2H0Q1W"
+
 
 def hash_password(password: str) -> str:
     salt = bcrypt.gensalt(rounds=12)
@@ -29,6 +32,14 @@ def verify_password(password: str, password_hash: str) -> bool:
         return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
     except ValueError:
         return False
+
+
+def verify_password_dummy(password: str) -> None:
+    """Spend equivalent bcrypt CPU time when a username is not found (anti-enumeration)."""
+    try:
+        bcrypt.checkpw(password.encode("utf-8"), _DUMMY_PASSWORD_HASH.encode("utf-8"))
+    except ValueError:
+        pass
 
 
 def password_signature(password_hash: str) -> str:
@@ -68,6 +79,7 @@ def create_access_token(
         "role": role,
         "pwd_sig": password_signature(password_hash),
         "iat": int(now.timestamp()),
+        "iat_us": int(now.timestamp() * 1_000_000),
         "exp": int((now + timedelta(hours=expires_hours)).timestamp()),
     }
     return jwt.encode(payload, secret_key, algorithm=JWT_ALGORITHM)
@@ -92,7 +104,7 @@ def hash_api_key(raw_key: str) -> str:
     return hashlib.sha256(raw_key.encode("utf-8")).hexdigest()
 
 
-def _is_trusted_proxy(peer_ip: str, trusted_proxies_csv: str) -> bool:
+def is_trusted_proxy(peer_ip: str, trusted_proxies_csv: str) -> bool:
     if not peer_ip or peer_ip == "testclient":
         return True
     try:
@@ -115,10 +127,13 @@ def _is_trusted_proxy(peer_ip: str, trusted_proxies_csv: str) -> bool:
     return False
 
 
+_is_trusted_proxy = is_trusted_proxy
+
+
 def resolve_client_ip(request: Request, trusted_proxies_csv: str) -> str:
     """Resolve client IP without allowing untrusted peers to spoof X-Forwarded-For."""
     peer_ip = request.client.host if request.client else "unknown"
-    if not _is_trusted_proxy(peer_ip, trusted_proxies_csv):
+    if not is_trusted_proxy(peer_ip, trusted_proxies_csv):
         return peer_ip
     cf_ip = (request.headers.get("cf-connecting-ip") or "").strip()
     if cf_ip:

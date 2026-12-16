@@ -188,8 +188,14 @@ async def list_issues(
     if level:
         filters.append(Issue.level == level.strip().lower())
     if q and q.strip():
-        pattern = f"%{q.strip()}%"
-        filters.append(or_(Issue.title.ilike(pattern), Issue.culprit.ilike(pattern)))
+        escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        pattern = f"%{escaped}%"
+        filters.append(
+            or_(
+                Issue.title.ilike(pattern, escape="\\"),
+                Issue.culprit.ilike(pattern, escape="\\"),
+            )
+        )
 
     total_stmt = select(func.count(Issue.id)).where(*filters)
     total = (await db.execute(total_stmt)).scalar_one()

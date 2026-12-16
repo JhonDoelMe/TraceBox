@@ -18,6 +18,11 @@ services:
     volumes:
       - ./data:/app/data
     mem_limit: 256m
+    pids_limit: 128
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=32m,noexec,nosuid
     security_opt:
       - no-new-privileges:true
     logging:

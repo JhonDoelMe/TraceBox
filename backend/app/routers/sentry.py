@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import re
 import uuid
-import zlib
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from pydantic import ValidationError
@@ -13,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.database import get_db
 from app.models import ApiKey
+from app.services.http_limits import read_body_limited
 from app.services.ingest import ingest_event
 from app.services.rate_limiter import rate_limiter
 from app.services.security import hash_api_key
@@ -51,51 +51,6 @@ def _parse_allowed_origins(raw: str | None) -> list[str]:
     if not raw:
         return []
     return [_normalize_origin(item) for item in raw.split(",") if item.strip()]
-
-
-def _decompress_safely(body: bytes, encoding: str, max_bytes: int) -> bytes:
-    """Decompress gzip/deflate while strictly enforcing max_bytes to prevent zip bombs."""
-    enc = encoding.strip().lower()
-    if not enc or enc == "identity":
-        if len(body) > max_bytes:
-            raise HTTPException(
-                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"Payload exceeds limit of {max_bytes} bytes",
-            )
-        return body
-
-    if enc == "gzip":
-        wbits = 16 + zlib.MAX_WBITS
-    elif enc == "deflate":
-        wbits = zlib.MAX_WBITS
-    else:
-        raise HTTPException(
-            status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
-            detail=f"Unsupported Content-Encoding: {enc}",
-        )
-
-    decomp = zlib.decompressobj(wbits)
-    try:
-        out = decomp.decompress(body, max_bytes + 1)
-        if len(out) > max_bytes or decomp.unconsumed_tail:
-            raise HTTPException(
-                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"Decompressed payload exceeds limit of {max_bytes} bytes",
-            )
-        tail = decomp.flush()
-        if len(out) + len(tail) > max_bytes:
-            raise HTTPException(
-                status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-                detail=f"Decompressed payload exceeds limit of {max_bytes} bytes",
-            )
-        return out + tail
-    except HTTPException:
-        raise
-    except zlib.error as exc:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Invalid compressed payload",
-        ) from exc
 
 
 async def _authenticate_sentry_request(
@@ -180,13 +135,7 @@ async def sentry_envelope_ingest(
 ) -> dict[str, str]:
     """Sentry v7/v8 Envelope API compatible endpoint (supports gzip/deflate)."""
     api_key, max_body = await _authenticate_sentry_request(project_id, request, response, db)
-    raw_body = await request.body()
-    if len(raw_body) > max_body:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"Payload exceeds limit of {max_body} bytes",
-        )
-    data = _decompress_safely(raw_body, request.headers.get("content-encoding", ""), max_body)
+    data = await read_body_limited(request, max_body, allow_compression=True)
 
     try:
         envelope_event_id, raw_events = parse_sentry_envelope(data)
@@ -221,13 +170,7 @@ async def sentry_store_ingest(
 ) -> dict[str, str]:
     """Classic Sentry /store/ JSON API compatible endpoint."""
     api_key, max_body = await _authenticate_sentry_request(project_id, request, response, db)
-    raw_body = await request.body()
-    if len(raw_body) > max_body:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"Payload exceeds limit of {max_body} bytes",
-        )
-    data = _decompress_safely(raw_body, request.headers.get("content-encoding", ""), max_body)
+    data = await read_body_limited(request, max_body, allow_compression=True)
 
     try:
         raw_ev = json.loads(data.decode("utf-8"))

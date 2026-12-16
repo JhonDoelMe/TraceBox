@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
+from app.services.redis_store import get_redis_status
 
 router = APIRouter(tags=["health"])
 
@@ -29,4 +30,4 @@ async def health_ready(db: AsyncSession = Depends(get_db)) -> dict[str, str]:
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database unavailable",
         ) from exc
-    return {"status": "ready"}
+    return {"status": "ready", "redis": get_redis_status()}

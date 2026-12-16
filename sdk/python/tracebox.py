@@ -13,6 +13,7 @@ Copy this single file into any Python/FastAPI project and initialize once on sta
 """
 from __future__ import annotations
 
+import atexit
 import json
 import linecache
 import logging
@@ -21,6 +22,7 @@ import queue
 import re
 import sys
 import threading
+import time
 import traceback
 import urllib.error
 import urllib.request
@@ -30,6 +32,7 @@ from typing import Any
 
 logger = logging.getLogger("tracebox.sdk")
 
+_SDK_USER_AGENT = "tracebox-python/0.8.2"
 _REDACTED = "[REDACTED]"
 _SENSITIVE_HEADERS = frozenset(
     {
@@ -55,11 +58,16 @@ _SCRUB_PATTERNS = (
 )
 _URL_CREDS_RE = re.compile(r"(\b[a-z][a-z0-9+.-]*://[^:@/\s]{1,64}:)([^@/\s]{1,256})(@)", re.I)
 _QUERY_SECRET_RE = re.compile(r"([?&](?:token|access_token|api_key|apikey|secret|password|sentry_key|sig)=)([^&#\s]+)", re.I)
+_INLINE_KV_RE = re.compile(
+    r"(\b(?:password|passwd|pwd|secret|api_key|apikey|access_token|refresh_token|client_secret|private_key)\b\s*[:=]\s*['\"]?)([^\s'\",;}{)\]]{4,})",
+    re.I,
+)
 
 
 def _scrub_str(val: str) -> str:
     out = _URL_CREDS_RE.sub(rf"\1{_REDACTED}\3", val)
     out = _QUERY_SECRET_RE.sub(rf"\1{_REDACTED}", out)
+    out = _INLINE_KV_RE.sub(rf"\1{_REDACTED}", out)
     for rx in _SCRUB_PATTERNS:
         out = rx.sub(_REDACTED, out)
     return out
@@ -97,6 +105,8 @@ class _TraceBoxClient:
         in_app_prefixes: tuple[str, ...] = (),
         timeout: float = 3.0,
         max_queue_size: int = 100,
+        max_retries: int = 2,
+        retry_backoff: float = 0.25,
     ) -> None:
         self.ingest_url = url.rstrip("/") + "/api/v1/ingest"
         self.api_key = api_key
@@ -105,6 +115,8 @@ class _TraceBoxClient:
         self.platform = platform
         self.in_app_prefixes = in_app_prefixes
         self.timeout = timeout
+        self.max_retries = max(0, int(max_retries))
+        self.retry_backoff = max(0.0, float(retry_backoff))
         self._queue: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=max_queue_size)
         self._stop_event = threading.Event()
         self._worker = threading.Thread(
@@ -113,6 +125,8 @@ class _TraceBoxClient:
         self._worker.start()
 
     def enqueue(self, payload: dict[str, Any]) -> bool:
+        if self._stop_event.is_set():
+            return False
         try:
             self._queue.put_nowait(payload)
             return True
@@ -130,34 +144,52 @@ class _TraceBoxClient:
         t.start()
         done.wait(timeout=timeout)
 
-    def close(self) -> None:
+    def close(self, timeout: float = 2.0) -> None:
         self._stop_event.set()
+        self._worker.join(timeout=timeout)
 
     def _send(self, payload: dict[str, Any]) -> None:
         safe_payload = _scrub_obj(payload)
         data = json.dumps(safe_payload, ensure_ascii=False, default=str).encode("utf-8")
-        req = urllib.request.Request(
-            self.ingest_url,
-            data=data,
-            method="POST",
-            headers={
-                "Content-Type": "application/json",
-                "X-API-Key": self.api_key,
-                "User-Agent": "tracebox-python/0.7.0",
-            },
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
-                resp.read(64)
-        except Exception as exc:
-            # Fail-safe: never crash host application if tracker is unreachable
-            logger.debug("TraceBox send failed: %s", exc)
+
+        attempts = 1 + self.max_retries
+        for attempt in range(1, attempts + 1):
+            req = urllib.request.Request(
+                self.ingest_url,
+                data=data,
+                method="POST",
+                headers={
+                    "Content-Type": "application/json",
+                    "X-API-Key": self.api_key,
+                    "User-Agent": _SDK_USER_AGENT,
+                },
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                    resp.read(64)
+                    return
+            except urllib.error.HTTPError as exc:
+                # Retry only on 429 or 5xx; never retry 4xx client/auth errors
+                retryable = exc.code == 429 or exc.code >= 500
+                logger.debug("TraceBox HTTP %s (attempt %d/%d)", exc.code, attempt, attempts)
+                if not retryable or attempt >= attempts:
+                    return
+            except Exception as exc:
+                # Fail-safe: retry transient network errors, never crash host application
+                logger.debug("TraceBox send failed (attempt %d/%d): %s", attempt, attempts, exc)
+                if attempt >= attempts:
+                    return
+
+            if self.retry_backoff > 0:
+                time.sleep(self.retry_backoff * (2 ** (attempt - 1)))
 
     def _run_worker(self) -> None:
-        while not self._stop_event.is_set():
+        while True:
             try:
-                payload = self._queue.get(timeout=0.5)
+                payload = self._queue.get(timeout=0.2)
             except queue.Empty:
+                if self._stop_event.is_set():
+                    break
                 continue
             try:
                 self._send(payload)
@@ -166,6 +198,12 @@ class _TraceBoxClient:
 
 
 _client: _TraceBoxClient | None = None
+_atexit_registered = False
+
+
+def _shutdown_atexit() -> None:
+    if _client is not None:
+        _client.close(timeout=2.0)
 
 
 def init(
@@ -177,11 +215,15 @@ def init(
     platform: str = "python",
     in_app_prefixes: list[str] | tuple[str, ...] | None = None,
     timeout: float = 3.0,
+    max_retries: int = 2,
+    retry_backoff: float = 0.25,
 ) -> None:
     """Initialize global TraceBox client. No-op if url or api_key is empty."""
-    global _client
-    if not url or not api_key:
+    global _client, _atexit_registered
+    if _client is not None:
+        _client.close(timeout=1.0)
         _client = None
+    if not url or not api_key:
         return
     prefixes = tuple(os.path.normpath(p) for p in (in_app_prefixes or ()))
     _client = _TraceBoxClient(
@@ -192,7 +234,20 @@ def init(
         platform=platform,
         in_app_prefixes=prefixes,
         timeout=timeout,
+        max_retries=max_retries,
+        retry_backoff=retry_backoff,
     )
+    if not _atexit_registered:
+        atexit.register(_shutdown_atexit)
+        _atexit_registered = True
+
+
+def close(timeout: float = 2.0) -> None:
+    """Flush pending events and stop the background worker thread."""
+    global _client
+    if _client is not None:
+        _client.close(timeout=timeout)
+        _client = None
 
 
 def _is_in_app(filename: str, prefixes: tuple[str, ...]) -> bool:

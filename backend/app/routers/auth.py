@@ -35,6 +35,7 @@ from app.services.security import (
     hash_password,
     resolve_client_ip,
     verify_password,
+    verify_password_dummy,
 )
 
 router = APIRouter(prefix="/api/v1", tags=["auth"])
@@ -54,7 +55,14 @@ async def login(
     await check_login_lockout(db, client_ip, username)
 
     user = (await db.execute(select(User).where(User.username == username))).scalar_one_or_none()
-    if user is None or not user.is_active or not verify_password(body.password, user.password_hash):
+    if user is None:
+        verify_password_dummy(body.password)
+        await record_login_failure(db, client_ip, username)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid username or password",
+        )
+    if not user.is_active or not verify_password(body.password, user.password_hash):
         await record_login_failure(db, client_ip, username)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -112,7 +120,13 @@ async def logout(
                 else datetime.now(timezone.utc)
             )
             await revoke_token(db, str(payload["jti"]), exp_dt)
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.is_production,
+    )
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
 
@@ -202,8 +216,9 @@ async def logout_all_sessions(
 ) -> Response:
     settings = get_settings()
     now_dt = datetime.now(timezone.utc)
-    # Advance tokens_valid_after by 1 second so all previously issued tokens (including same-second) are rejected
-    user.tokens_valid_after = datetime.fromtimestamp(int(now_dt.timestamp()) + 1, tz=timezone.utc)
+    # Use microsecond-precision cutoff so older tokens (including same-second) are rejected
+    # while an immediate fresh login right after logout-all still works cleanly.
+    user.tokens_valid_after = now_dt
     token = extract_jwt_from_request(request)
     if token:
         payload = decode_access_token(token, settings.secret_key)
@@ -221,7 +236,13 @@ async def logout_all_sessions(
         entity_id=user.id,
         ip_address=resolve_client_ip(request, settings.trusted_proxies),
     )
-    response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+    response.delete_cookie(
+        key=SESSION_COOKIE_NAME,
+        path="/",
+        httponly=True,
+        samesite="lax",
+        secure=settings.is_production,
+    )
     response.status_code = status.HTTP_204_NO_CONTENT
     return response
 

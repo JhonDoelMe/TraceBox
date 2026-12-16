@@ -74,12 +74,20 @@ async def get_current_user(
         tva = user.tokens_valid_after
         if tva.tzinfo is None:
             tva = tva.replace(tzinfo=timezone.utc)
-        iat = payload.get("iat")
-        if iat is None or int(iat) < int(tva.timestamp()):
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Session invalidated",
-            )
+        iat_us = payload.get("iat_us")
+        if iat_us is not None:
+            if int(iat_us) < int(tva.timestamp() * 1_000_000):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Session invalidated",
+                )
+        else:
+            iat = payload.get("iat")
+            if iat is None or int(iat) < int(tva.timestamp()):
+                raise HTTPException(
+                    status_code=status.HTTP_401_UNAUTHORIZED,
+                    detail="Session invalidated",
+                )
     return user
 
 

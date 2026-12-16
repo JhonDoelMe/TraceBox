@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import delete, desc, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -20,6 +22,7 @@ from app.services.notifications import (
     endpoint_hash,
     get_or_create_vapid_keys,
 )
+from app.services.webhooks import validate_webhook_url
 
 router = APIRouter(prefix="/api/v1/notifications", tags=["notifications"])
 
@@ -122,8 +125,11 @@ async def subscribe_push(
     db: AsyncSession = Depends(get_db),
 ) -> dict[str, object]:
     ep = body.endpoint.strip()
-    if not ep.startswith("https://"):
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Push endpoint must use HTTPS")
+    try:
+        # Validate HTTPS + block private/loopback/link-local/metadata SSRF targets
+        ep = await asyncio.to_thread(validate_webhook_url, ep, resolve_dns=False, https_only=True)
+    except ValueError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
     ep_hash = endpoint_hash(ep)
     existing = (

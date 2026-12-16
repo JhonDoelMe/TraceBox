@@ -21,6 +21,7 @@ target_metadata = Base.metadata
 
 def _get_url() -> str:
     settings = get_settings()
+    settings.apply_bootstrap_config(auto_generate_secret=False)
     settings.ensure_sqlite_dir()
     return settings.database_url
 

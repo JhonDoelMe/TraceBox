@@ -16,13 +16,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.database import get_session_factory
 from app.models import InstanceSetting, Notification, Project, PushSubscription, User, utcnow
+from app.services.redis_store import get_redis
 from app.services.security import decrypt_secret, encrypt_secret
 from app.services.settings import get_effective_settings
+from app.services.webhooks import validate_webhook_url
 
 logger = logging.getLogger("tracebox.notifications")
 
 _VAPID_PUB_KEY = "_vapid_public_key"
 _VAPID_PRIV_ENC_KEY = "_vapid_private_key_enc"
+_MAX_COOLDOWN_ENTRIES = 5000
 
 _LEVEL_RANK: dict[str, int] = {
     "debug": 0,
@@ -32,12 +35,27 @@ _LEVEL_RANK: dict[str, int] = {
     "fatal": 4,
 }
 
-# In-memory anti-spam cooldown per (issue_id, event_type) -> monotonic timestamp
+# In-memory anti-spam cooldown per (issue_id, event_type) -> expiry monotonic timestamp
 _COOLDOWN_CACHE: dict[tuple[int, str], float] = {}
+_pending_push_tasks: set[asyncio.Task[Any]] = set()
 
 
 def reset_notification_cooldown() -> None:
     _COOLDOWN_CACHE.clear()
+
+
+async def drain_notification_tasks(timeout: float = 5.0) -> None:
+    """Wait briefly for in-flight Web Push jobs during graceful shutdown."""
+    if not _pending_push_tasks:
+        return
+    snapshot = list(_pending_push_tasks)
+    try:
+        await asyncio.wait_for(asyncio.gather(*snapshot, return_exceptions=True), timeout=timeout)
+    except asyncio.TimeoutError:
+        for task in snapshot:
+            if not task.done():
+                task.cancel()
+        await asyncio.gather(*snapshot, return_exceptions=True)
 
 
 def _b64url(data: bytes) -> str:
@@ -96,7 +114,7 @@ def endpoint_hash(endpoint: str) -> str:
     return hashlib.sha256(endpoint.strip().encode("utf-8")).hexdigest()
 
 
-def _should_notify(event_type: str, level: str, issue_id: int) -> bool:
+async def _should_notify(event_type: str, level: str, issue_id: int) -> bool:
     cfg = get_effective_settings()
     if not bool(cfg.get("notify_enabled", True)):
         return False
@@ -111,12 +129,29 @@ def _should_notify(event_type: str, level: str, issue_id: int) -> bool:
 
     cooldown = int(cfg.get("notify_cooldown_seconds", 60))
     if cooldown > 0:
+        # Use Redis atomic NX+EX when connected so multi-worker deployments share cooldown state
+        redis_client = get_redis()
+        if redis_client is not None:
+            try:
+                rkey = f"tracebox:notify_cd:{issue_id}:{event_type}"
+                acquired = await redis_client.set(rkey, "1", ex=cooldown, nx=True)
+                return bool(acquired)
+            except Exception:
+                pass
+
         key = (issue_id, event_type)
         now_m = time.monotonic()
-        last = _COOLDOWN_CACHE.get(key)
-        if last is not None and (now_m - last) < cooldown:
+        # Evict expired entries if cache grows large
+        if len(_COOLDOWN_CACHE) >= _MAX_COOLDOWN_ENTRIES:
+            expired = [k for k, exp_ts in _COOLDOWN_CACHE.items() if exp_ts <= now_m]
+            for k in expired:
+                _COOLDOWN_CACHE.pop(k, None)
+            if len(_COOLDOWN_CACHE) >= _MAX_COOLDOWN_ENTRIES:
+                _COOLDOWN_CACHE.clear()
+        expires_at = _COOLDOWN_CACHE.get(key)
+        if expires_at is not None and expires_at > now_m:
             return False
-        _COOLDOWN_CACHE[key] = now_m
+        _COOLDOWN_CACHE[key] = now_m + cooldown
     return True
 
 
@@ -132,6 +167,14 @@ def _send_webpush_sync(
         logger.warning("pywebpush not installed; skipping Web Push delivery")
         return False, None
 
+    # Re-validate endpoint against SSRF before outbound push delivery
+    ep = str(subscription_info.get("endpoint") or "")
+    try:
+        validate_webhook_url(ep, resolve_dns=True, https_only=True)
+    except ValueError as exc:
+        logger.warning("Blocked Web Push delivery to unsafe endpoint: %s", exc)
+        return False, None
+
     try:
         webpush(
             subscription_info=subscription_info,
@@ -139,6 +182,7 @@ def _send_webpush_sync(
             vapid_private_key=vapid_private_pem,
             vapid_claims={"sub": vapid_sub},
             ttl=3600,
+            timeout=5,
         )
         return True, 201
     except WebPushException as exc:
@@ -236,7 +280,7 @@ async def notify_issue_event(
     release: str | None = None,
 ) -> int:
     """Create In-App notifications for active users and trigger background Web Push."""
-    if not _should_notify(event_type, level, issue_id):
+    if not await _should_notify(event_type, level, issue_id):
         return 0
 
     proj = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
@@ -269,7 +313,7 @@ async def notify_issue_event(
 
     user_ids = [u.id for u in users]
     try:
-        asyncio.create_task(
+        task = asyncio.create_task(
             _bg_push_job(
                 user_ids=user_ids,
                 title=title,
@@ -278,6 +322,8 @@ async def notify_issue_event(
                 tag=f"tbx-issue-{issue_id}",
             )
         )
+        _pending_push_tasks.add(task)
+        task.add_done_callback(_pending_push_tasks.discard)
     except RuntimeError:
         pass
     return len(user_ids)

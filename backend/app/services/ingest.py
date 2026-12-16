@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import json
+import logging
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import delete, desc, func, select
+from sqlalchemy import delete, desc, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +17,8 @@ from app.services.releases import should_trigger_regression
 from app.services.sanitizer import sanitize_string, sanitize_value
 from app.services.settings import get_effective_settings
 from app.services.webhooks import schedule_webhook_dispatch
+
+logger = logging.getLogger("tracebox.ingest")
 
 
 def _to_utc(dt: datetime | None) -> datetime:
@@ -32,6 +35,12 @@ def _dumps_or_none(data: object | None) -> str | None:
     return json.dumps(data, ensure_ascii=False, default=str)
 
 
+async def _find_existing_event(db: AsyncSession, event_uid: str) -> Event | None:
+    return (
+        await db.execute(select(Event).where(Event.event_id == event_uid))
+    ).scalar_one_or_none()
+
+
 async def ingest_event(
     db: AsyncSession,
     api_key: ApiKey,
@@ -39,7 +48,19 @@ async def ingest_event(
 ) -> IngestEventResponse:
     now = datetime.now(timezone.utc)
     event_ts = _to_utc(payload.timestamp)
-    event_uid = payload.event_id.strip() if payload.event_id else str(uuid.uuid4())
+    event_uid = payload.event_id.strip() if payload.event_id and payload.event_id.strip() else str(uuid.uuid4())
+
+    # Fast-path idempotency check for retried deliveries with identical event_id
+    existing = await _find_existing_event(db, event_uid)
+    if existing is not None:
+        if existing.project_id == api_key.project_id:
+            return IngestEventResponse(
+                event_id=existing.event_id,
+                issue_id=existing.issue_id,
+                status="duplicate",
+            )
+        # Never allow another project to probe or block an existing event_id
+        event_uid = str(uuid.uuid4())
 
     sanitized_message = sanitize_string(payload.message, max_len=8192)
     sanitized_stack = (
@@ -91,8 +112,22 @@ async def ingest_event(
         extra_json=_dumps_or_none(sanitized_extra),
         breadcrumbs_json=_dumps_or_none(sanitized_breadcrumbs),
     )
-    db.add(event)
-    await db.flush()
+
+    try:
+        async with db.begin_nested():
+            db.add(event)
+            await db.flush()
+    except IntegrityError:
+        # Concurrent duplicate delivery with the exact same event_id
+        await db.rollback()
+        race_existing = await _find_existing_event(db, event_uid)
+        if race_existing is not None and race_existing.project_id == api_key.project_id:
+            return IngestEventResponse(
+                event_id=race_existing.event_id,
+                issue_id=race_existing.issue_id,
+                status="duplicate",
+            )
+        raise
 
     # Anti-Disk-DoS cap: keep at most max_events_per_issue detailed rows per Issue
     cap = int(get_effective_settings().get("max_events_per_issue", 500))
@@ -113,20 +148,33 @@ async def ingest_event(
             )
         )
 
-    api_key.last_used_at = now
+    await db.execute(
+        update(ApiKey).where(ApiKey.id == api_key.id).values(last_used_at=now)
+    )
     await db.commit()
 
+    # Capture immutable primitives before any post-commit side effects
+    issue_id = issue.id
+    issue_level = issue.level
+    issue_title = issue.title
+    issue_culprit = issue.culprit
+    issue_events_count = issue.events_count
+
     if trigger_event:
-        await notify_issue_event(
-            db,
-            project_id=api_key.project_id,
-            issue_id=issue.id,
-            event_type=trigger_event,
-            level=issue.level,
-            issue_title=issue.title,
-            environment=payload.environment,
-            release=payload.release,
-        )
+        try:
+            await notify_issue_event(
+                db,
+                project_id=api_key.project_id,
+                issue_id=issue_id,
+                event_type=trigger_event,
+                level=issue_level,
+                issue_title=issue_title,
+                environment=payload.environment,
+                release=payload.release,
+            )
+        except Exception:
+            logger.exception("Post-ingest notification failed for issue %s", issue_id)
+
         schedule_webhook_dispatch(
             api_key.project_id,
             trigger_event,
@@ -134,18 +182,18 @@ async def ingest_event(
                 "event": trigger_event,
                 "timestamp": event_ts.isoformat(),
                 "project_id": api_key.project_id,
-                "issue_id": issue.id,
-                "event_id": event.event_id,
-                "title": issue.title,
-                "culprit": issue.culprit,
-                "level": issue.level,
+                "issue_id": issue_id,
+                "event_id": event_uid,
+                "title": issue_title,
+                "culprit": issue_culprit,
+                "level": issue_level,
                 "environment": payload.environment,
                 "release": payload.release,
-                "events_count": issue.events_count,
+                "events_count": issue_events_count,
             },
         )
 
-    return IngestEventResponse(event_id=event.event_id, issue_id=issue.id, status="accepted")
+    return IngestEventResponse(event_id=event_uid, issue_id=issue_id, status="accepted")
 
 
 async def _upsert_issue(
@@ -166,7 +214,7 @@ async def _upsert_issue(
     )
     issue = (await db.execute(stmt)).scalar_one_or_none()
     if issue is None:
-        issue = Issue(
+        candidate = Issue(
             project_id=project_id,
             fingerprint=fingerprint,
             title=title,
@@ -180,29 +228,37 @@ async def _upsert_issue(
             last_environment=environment,
             last_release=release,
         )
-        db.add(issue)
         try:
-            await db.flush()
-            return issue, "new_issue"
+            async with db.begin_nested():
+                db.add(candidate)
+                await db.flush()
+            return candidate, "new_issue"
         except IntegrityError:
-            await db.rollback()
+            # Another concurrent worker created the same (project_id, fingerprint) first
             issue = (await db.execute(stmt)).scalar_one()
 
     trigger_event: str | None = None
-    issue.events_count += 1
+    update_values: dict[str, object] = {
+        "events_count": Issue.events_count + 1,
+    }
     if event_ts >= _to_utc(issue.last_seen):
-        issue.last_seen = event_ts
-        issue.last_environment = environment
+        update_values["last_seen"] = event_ts
+        update_values["last_environment"] = environment
         if release:
-            issue.last_release = release
+            update_values["last_release"] = release
     if issue.status == "resolved":
         if should_trigger_regression(
             resolved_in_release=issue.resolved_in_release,
             incoming_release=release,
         ):
-            issue.status = "unresolved"
-            issue.is_regression = True
-            issue.resolved_in_release = None
+            update_values["status"] = "unresolved"
+            update_values["is_regression"] = True
+            update_values["resolved_in_release"] = None
             trigger_event = "regression"
+
+    await db.execute(
+        update(Issue).where(Issue.id == issue.id).values(**update_values)
+    )
     await db.flush()
+    await db.refresh(issue)
     return issue, trigger_event

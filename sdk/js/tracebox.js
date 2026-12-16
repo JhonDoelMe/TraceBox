@@ -2,7 +2,7 @@
  * TraceBox Browser / PWA / Capacitor micro-SDK (zero dependencies).
  *
  * Usage:
- *   <script src="/js/tracebox.js"></script>
+ *   <script src="/sdk/tracebox.js"></script>
  *   <script>
  *     TraceBox.init({
  *       url: "https://tracebox.example.com",
@@ -24,6 +24,8 @@
     maxBreadcrumbs: 20,
     maxEventsPerWindow: 10,
     windowMs: 30000,
+    timeoutMs: 4000,
+    maxRetries: 1,
     initialized: false,
   };
 
@@ -32,6 +34,28 @@
   const breadcrumbs = [];
   const recentTimestamps = [];
   const dedupCache = new Map();
+  const MAX_DEDUP_ENTRIES = 200;
+
+  function generateUuid4() {
+    try {
+      if (root.crypto && typeof root.crypto.randomUUID === "function") {
+        return root.crypto.randomUUID();
+      }
+      if (root.crypto && typeof root.crypto.getRandomValues === "function") {
+        const bytes = new Uint8Array(16);
+        root.crypto.getRandomValues(bytes);
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+        return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+      }
+    } catch (_) {}
+    return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+      const r = (Math.random() * 16) | 0;
+      const v = c === "x" ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
 
   function addBreadcrumb(category, message, level, data) {
     breadcrumbs.push({
@@ -89,6 +113,14 @@
     return !/node_modules|cdn\.|unpkg\.|cdnjs\./i.test(filename);
   }
 
+  function pruneDedupCache(now) {
+    if (dedupCache.size < MAX_DEDUP_ENTRIES) return;
+    dedupCache.forEach(function (ts, key) {
+      if (now - ts >= 5000) dedupCache.delete(key);
+    });
+    if (dedupCache.size >= MAX_DEDUP_ENTRIES) dedupCache.clear();
+  }
+
   function canSend(dedupKey) {
     if (!config.initialized || !config.ingestUrl || !config.apiKey) return false;
     const now = Date.now();
@@ -97,6 +129,7 @@
     }
     if (recentTimestamps.length >= config.maxEventsPerWindow) return false;
 
+    pruneDedupCache(now);
     const lastSame = dedupCache.get(dedupKey);
     if (lastSame && now - lastSame < 5000) return false;
 
@@ -111,10 +144,12 @@
   function scrubString(str) {
     if (typeof str !== "string") return str;
     return str
+      .replace(/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/gi, REDACTED)
       .replace(/\b(Bearer|Basic|Token)\s+[A-Za-z0-9\-._~+/]+=*/gi, "$1 " + REDACTED)
       .replace(/\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, REDACTED)
       .replace(/\btbx_[A-Za-z0-9\-_]{16,}\b/g, REDACTED)
       .replace(/\b(?:GOCSPX-[A-Za-z0-9_-]{12,}|AIza[0-9A-Za-z_-]{30,}|gh[pousr]_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{16,}|AKIA[0-9A-Z]{16}|sk-(?:proj-|live-|test-)?[A-Za-z0-9_-]{20,})\b/g, REDACTED)
+      .replace(/(\b[a-z][a-z0-9+.-]*:\/\/[^:@/\s]{1,64}:)([^@/\s]{1,256})(@)/gi, "$1" + REDACTED + "$3")
       .replace(/([?&](?:token|access_token|api_key|apikey|secret|password|sentry_key|sig)=)([^&#\s]+)/gi, "$1" + REDACTED);
   }
 
@@ -135,25 +170,50 @@
     return scrubString(String(val));
   }
 
-  function sendPayload(payload) {
-    const safePayload = scrubValue(payload, 0);
-    const key = `${safePayload.exception_type || ""}:${(safePayload.message || "").slice(0, 120)}`;
-    if (!canSend(key)) return;
-
+  function postWithRetry(bodyStr, attempt) {
     try {
+      const controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = controller
+        ? setTimeout(function () {
+            try { controller.abort(); } catch (_) {}
+          }, config.timeoutMs)
+        : null;
+
       fetch(config.ingestUrl, {
         method: "POST",
         mode: "cors",
         keepalive: true,
+        signal: controller ? controller.signal : undefined,
         headers: {
           "Content-Type": "application/json",
           "X-API-Key": config.apiKey,
         },
-        body: JSON.stringify(safePayload),
-      }).catch(function () {});
+        body: bodyStr,
+      })
+        .then(function (resp) {
+          if (timer) clearTimeout(timer);
+          if ((resp.status === 429 || resp.status >= 500) && attempt < config.maxRetries) {
+            setTimeout(function () { postWithRetry(bodyStr, attempt + 1); }, 400 * (attempt + 1));
+          }
+        })
+        .catch(function () {
+          if (timer) clearTimeout(timer);
+          if (attempt < config.maxRetries) {
+            setTimeout(function () { postWithRetry(bodyStr, attempt + 1); }, 400 * (attempt + 1));
+          }
+        });
     } catch (_) {
       // Fail-safe: never disrupt host UI
     }
+  }
+
+  function sendPayload(payload) {
+    const safePayload = scrubValue(payload, 0);
+    const key = `${safePayload.exception_type || ""}:${(safePayload.message || "").slice(0, 120)}`;
+    if (!canSend(key)) return null;
+
+    postWithRetry(JSON.stringify(safePayload), 0);
+    return safePayload.event_id;
   }
 
   function buildRequestContext() {
@@ -169,13 +229,15 @@
   }
 
   function captureException(err, extraCtx) {
-    if (!config.initialized) return;
+    if (!config.initialized) return null;
     const isErrObj = err && typeof err === "object";
     const excType = isErrObj && err.name ? String(err.name) : "Error";
     const message = isErrObj && err.message ? String(err.message) : String(err || "Unknown error");
     const stacktrace = isErrObj && err.stack ? parseStack(err.stack) : [];
+    const eventId = generateUuid4();
 
-    sendPayload({
+    return sendPayload({
+      event_id: eventId,
       timestamp: new Date().toISOString(),
       level: (extraCtx && extraCtx.level) || "error",
       environment: config.environment,
@@ -193,8 +255,10 @@
   }
 
   function captureMessage(message, extraCtx) {
-    if (!config.initialized) return;
-    sendPayload({
+    if (!config.initialized) return null;
+    const eventId = generateUuid4();
+    return sendPayload({
+      event_id: eventId,
       timestamp: new Date().toISOString(),
       level: (extraCtx && extraCtx.level) || "info",
       environment: config.environment,
@@ -260,6 +324,8 @@
     config.release = options.release || null;
     config.platform = options.platform || "javascript";
     if (options.maxBreadcrumbs) config.maxBreadcrumbs = options.maxBreadcrumbs;
+    if (typeof options.timeoutMs === "number") config.timeoutMs = options.timeoutMs;
+    if (typeof options.maxRetries === "number") config.maxRetries = Math.max(0, options.maxRetries);
     if (!config.initialized) {
       config.initialized = true;
       installGlobalHandlers();

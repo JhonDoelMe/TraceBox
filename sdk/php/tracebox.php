@@ -17,6 +17,7 @@ declare(strict_types=1);
 
 final class TraceBox
 {
+    private const SDK_USER_AGENT = 'tracebox-php/0.8.2';
     private const REDACTED = '[REDACTED]';
     private const SENSITIVE_KEYS = [
         'password', 'passwd', 'pwd', 'secret', 'token', 'authorization',
@@ -29,6 +30,7 @@ final class TraceBox
     private static string $environment = 'production';
     private static ?string $release = null;
     private static float $timeout = 2.5;
+    private static int $maxRetries = 1;
     private static bool $initialized = false;
     /** @var array<string, mixed>|null */
     private static ?array $userContext = null;
@@ -36,7 +38,7 @@ final class TraceBox
     private static array $globalTags = [];
 
     /**
-     * @param array{url:string,api_key:string,environment?:string,release?:?string,timeout?:float} $options
+     * @param array{url:string,api_key:string,environment?:string,release?:?string,timeout?:float,max_retries?:int} $options
      */
     public static function init(array $options): void
     {
@@ -51,6 +53,7 @@ final class TraceBox
         self::$environment = (string)($options['environment'] ?? 'production');
         self::$release = isset($options['release']) ? (string)$options['release'] : null;
         self::$timeout = (float)($options['timeout'] ?? 2.5);
+        self::$maxRetries = max(0, (int)($options['max_retries'] ?? 1));
         self::$initialized = true;
     }
 
@@ -70,15 +73,23 @@ final class TraceBox
 
     public static function installHandlers(): void
     {
-        set_exception_handler(static function (Throwable $e): void {
+        $prevExceptionHandler = set_exception_handler(null);
+        set_exception_handler(static function (Throwable $e) use ($prevExceptionHandler): void {
             self::captureException($e);
+            if ($prevExceptionHandler !== null) {
+                $prevExceptionHandler($e);
+            }
         });
 
-        set_error_handler(static function (int $severity, string $message, string $file = '', int $line = 0): bool {
+        $prevErrorHandler = set_error_handler(null);
+        set_error_handler(static function (int $severity, string $message, string $file = '', int $line = 0) use ($prevErrorHandler): bool {
             if (!(error_reporting() & $severity)) {
                 return false;
             }
             self::captureException(new ErrorException($message, 0, $severity, $file, $line));
+            if ($prevErrorHandler !== null) {
+                return (bool)$prevErrorHandler($severity, $message, $file, $line);
+            }
             return false;
         });
 
@@ -234,40 +245,72 @@ final class TraceBox
             if ($json === false) {
                 return;
             }
-            if (function_exists('curl_init')) {
-                $ch = curl_init(self::$ingestUrl);
-                if ($ch === false) {
+            $attempts = 1 + self::$maxRetries;
+            for ($attempt = 1; $attempt <= $attempts; $attempt++) {
+                $statusCode = self::postOnce($json);
+                if ($statusCode >= 200 && $statusCode < 300) {
                     return;
                 }
-                curl_setopt_array($ch, [
-                    CURLOPT_POST => true,
-                    CURLOPT_POSTFIELDS => $json,
-                    CURLOPT_RETURNTRANSFER => true,
-                    CURLOPT_TIMEOUT_MS => (int)(self::$timeout * 1000),
-                    CURLOPT_CONNECTTIMEOUT_MS => 1500,
-                    CURLOPT_HTTPHEADER => [
-                        'Content-Type: application/json',
-                        'X-API-Key: ' . self::$apiKey,
-                        'User-Agent: tracebox-php/0.7.0',
-                    ],
-                ]);
-                @curl_exec($ch);
-                @curl_close($ch);
-                return;
+                $retryable = ($statusCode === 0 || $statusCode === 429 || $statusCode >= 500);
+                if (!$retryable || $attempt >= $attempts) {
+                    return;
+                }
+                usleep(150_000 * $attempt);
             }
-            $ctx = stream_context_create([
-                'http' => [
-                    'method' => 'POST',
-                    'header' => "Content-Type: application/json\r\nX-API-Key: " . self::$apiKey . "\r\nUser-Agent: tracebox-php/0.7.0\r\n",
-                    'content' => $json,
-                    'timeout' => self::$timeout,
-                    'ignore_errors' => true,
-                ],
-            ]);
-            @file_get_contents(self::$ingestUrl, false, $ctx);
         } catch (Throwable) {
             // Fail-safe: never break host PHP app
         }
+    }
+
+    private static function postOnce(string $json): int
+    {
+        if (function_exists('curl_init')) {
+            $ch = curl_init(self::$ingestUrl);
+            if ($ch === false) {
+                return 0;
+            }
+            curl_setopt_array($ch, [
+                CURLOPT_POST => true,
+                CURLOPT_POSTFIELDS => $json,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => false,
+                CURLOPT_SSL_VERIFYPEER => true,
+                CURLOPT_SSL_VERIFYHOST => 2,
+                CURLOPT_TIMEOUT_MS => (int)(self::$timeout * 1000),
+                CURLOPT_CONNECTTIMEOUT_MS => 1500,
+                CURLOPT_HTTPHEADER => [
+                    'Content-Type: application/json',
+                    'X-API-Key: ' . self::$apiKey,
+                    'User-Agent: ' . self::SDK_USER_AGENT,
+                ],
+            ]);
+            $res = @curl_exec($ch);
+            $code = ($res === false) ? 0 : (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            @curl_close($ch);
+            return $code;
+        }
+        $ctx = stream_context_create([
+            'http' => [
+                'method' => 'POST',
+                'header' => "Content-Type: application/json\r\nX-API-Key: " . self::$apiKey . "\r\nUser-Agent: " . self::SDK_USER_AGENT . "\r\n",
+                'content' => $json,
+                'timeout' => self::$timeout,
+                'follow_location' => 0,
+                'ignore_errors' => true,
+            ],
+            'ssl' => [
+                'verify_peer' => true,
+                'verify_peer_name' => true,
+            ],
+        ]);
+        $res = @file_get_contents(self::$ingestUrl, false, $ctx);
+        if ($res === false) {
+            return 0;
+        }
+        if (isset($http_response_header[0]) && preg_match('/\s(\d{3})\s/', $http_response_header[0], $m)) {
+            return (int)$m[1];
+        }
+        return 202;
     }
 
     private static function uuid4(): string

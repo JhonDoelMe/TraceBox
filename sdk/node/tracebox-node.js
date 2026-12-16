@@ -18,8 +18,10 @@ const crypto = require("crypto");
 const http = require("http");
 const https = require("https");
 
+const SDK_USER_AGENT = "tracebox-node/0.8.2";
 const REDACTED = "[REDACTED]";
 const SENSITIVE_KEY_RE = /(password|passwd|pwd|secret|token|authorization|cookie|api_?key|private_?key|access_?key|client_?secret|dsn)/i;
+const MAX_DEDUP_ENTRIES = 500;
 
 const state = {
   ingestUrl: "",
@@ -27,10 +29,16 @@ const state = {
   environment: "production",
   release: null,
   timeoutMs: 3000,
+  maxRetries: 1,
+  retryBackoffMs: 250,
+  dedupWindowMs: 2000,
   initialized: false,
   user: null,
   tags: {},
 };
+
+const inFlight = new Set();
+const dedupCache = new Map();
 
 function scrubString(str) {
   if (typeof str !== "string") return str;
@@ -81,37 +89,99 @@ function parseStack(stack) {
   return frames.reverse();
 }
 
-function sendPayload(payload) {
-  if (!state.initialized || !state.ingestUrl || !state.apiKey) return;
-  try {
-    const body = Buffer.from(JSON.stringify(scrubValue(payload)), "utf8");
-    const parsed = new URL(state.ingestUrl);
-    const transport = parsed.protocol === "https:" ? https : http;
-    const req = transport.request(
-      {
-        hostname: parsed.hostname,
-        port: parsed.port || (parsed.protocol === "https:" ? 443 : 80),
-        path: parsed.pathname + parsed.search,
-        method: "POST",
-        timeout: state.timeoutMs,
-        headers: {
-          "Content-Type": "application/json",
-          "Content-Length": body.length,
-          "X-API-Key": state.apiKey,
-          "User-Agent": "tracebox-node/0.7.0",
-        },
-      },
-      (res) => {
-        res.resume();
-      }
-    );
-    req.on("error", () => {});
-    req.on("timeout", () => req.destroy());
-    req.write(body);
-    req.end();
-  } catch (_) {
-    // Fail-safe: never crash host Node.js process
+function shouldDropDuplicate(payload) {
+  if (state.dedupWindowMs <= 0) return false;
+  const now = Date.now();
+  if (dedupCache.size >= MAX_DEDUP_ENTRIES) {
+    for (const [k, ts] of dedupCache.entries()) {
+      if (now - ts >= state.dedupWindowMs) dedupCache.delete(k);
+    }
+    if (dedupCache.size >= MAX_DEDUP_ENTRIES) dedupCache.clear();
   }
+  const key = `${payload.exception_type || ""}:${String(payload.message || "").slice(0, 120)}`;
+  const prev = dedupCache.get(key);
+  if (prev && now - prev < state.dedupWindowMs) {
+    return true;
+  }
+  dedupCache.set(key, now);
+  return false;
+}
+
+function postOnce(parsed, body) {
+  return new Promise((resolve) => {
+    try {
+      const transport = parsed.protocol === "https:" ? https : http;
+      const req = transport.request(
+        {
+          hostname: parsed.hostname,
+          port: parsed.port || (parsed.protocol === "https:" ? 443 : 80),
+          path: parsed.pathname + parsed.search,
+          method: "POST",
+          timeout: state.timeoutMs,
+          headers: {
+            "Content-Type": "application/json",
+            "Content-Length": body.length,
+            "X-API-Key": state.apiKey,
+            "User-Agent": SDK_USER_AGENT,
+          },
+        },
+        (res) => {
+          res.resume();
+          resolve({ ok: res.statusCode >= 200 && res.statusCode < 300, statusCode: res.statusCode });
+        }
+      );
+      req.on("error", () => resolve({ ok: false, statusCode: 0 }));
+      req.on("timeout", () => {
+        req.destroy();
+        resolve({ ok: false, statusCode: 0 });
+      });
+      req.write(body);
+      req.end();
+    } catch (_) {
+      resolve({ ok: false, statusCode: 0 });
+    }
+  });
+}
+
+function sendPayload(payload) {
+  if (!state.initialized || !state.ingestUrl || !state.apiKey) return null;
+  if (shouldDropDuplicate(payload)) return null;
+
+  let body;
+  let parsed;
+  try {
+    body = Buffer.from(JSON.stringify(scrubValue(payload)), "utf8");
+    parsed = new URL(state.ingestUrl);
+  } catch (_) {
+    return null;
+  }
+
+  const job = (async () => {
+    const attempts = 1 + Math.max(0, state.maxRetries);
+    for (let attempt = 1; attempt <= attempts; attempt++) {
+      const res = await postOnce(parsed, body);
+      if (res.ok) return;
+      const retryable = res.statusCode === 0 || res.statusCode === 429 || res.statusCode >= 500;
+      if (!retryable || attempt >= attempts) return;
+      await new Promise((r) => setTimeout(r, state.retryBackoffMs * attempt));
+    }
+  })();
+
+  inFlight.add(job);
+  job.finally(() => inFlight.delete(job));
+  return payload.event_id;
+}
+
+async function flush(timeoutMs = 2000) {
+  if (!inFlight.size) return true;
+  const allDone = Promise.allSettled(Array.from(inFlight)).then(() => true);
+  const timedOut = new Promise((resolve) => setTimeout(() => resolve(false), timeoutMs));
+  return Promise.race([allDone, timedOut]);
+}
+
+async function close(timeoutMs = 2000) {
+  state.initialized = false;
+  return flush(timeoutMs);
 }
 
 function init(options = {}) {
@@ -126,6 +196,9 @@ function init(options = {}) {
   state.environment = String(options.environment || process.env.NODE_ENV || "production");
   state.release = options.release ? String(options.release) : null;
   state.timeoutMs = Number(options.timeoutMs || 3000);
+  state.maxRetries = typeof options.maxRetries === "number" ? Math.max(0, options.maxRetries) : 1;
+  state.retryBackoffMs = typeof options.retryBackoffMs === "number" ? Math.max(0, options.retryBackoffMs) : 250;
+  state.dedupWindowMs = typeof options.dedupWindowMs === "number" ? Math.max(0, options.dedupWindowMs) : 2000;
   state.initialized = true;
 }
 
@@ -133,7 +206,7 @@ function captureException(err, ctx = {}) {
   if (!state.initialized) return null;
   const error = err instanceof Error ? err : new Error(String(err));
   const eventId = crypto.randomUUID();
-  sendPayload({
+  return sendPayload({
     event_id: eventId,
     timestamp: new Date().toISOString(),
     level: ctx.level || "error",
@@ -148,13 +221,12 @@ function captureException(err, ctx = {}) {
     tags: Object.assign({}, state.tags, ctx.tags || {}),
     extra: ctx.extra || null,
   });
-  return eventId;
 }
 
 function captureMessage(message, ctx = {}) {
   if (!state.initialized) return null;
   const eventId = crypto.randomUUID();
-  sendPayload({
+  return sendPayload({
     event_id: eventId,
     timestamp: new Date().toISOString(),
     level: ctx.level || "info",
@@ -168,7 +240,6 @@ function captureMessage(message, ctx = {}) {
     tags: Object.assign({}, state.tags, ctx.tags || {}),
     extra: ctx.extra || null,
   });
-  return eventId;
 }
 
 function expressErrorHandler() {
@@ -194,6 +265,8 @@ function installGlobalHandlers() {
 
 module.exports = {
   init,
+  flush,
+  close,
   captureException,
   captureMessage,
   expressErrorHandler,

@@ -11,6 +11,7 @@ from app.config import get_settings
 from app.database import get_db
 from app.models import ApiKey
 from app.schemas import IngestEventRequest, IngestEventResponse
+from app.services.http_limits import read_body_limited
 from app.services.ingest import ingest_event
 from app.services.rate_limiter import rate_limiter
 from app.services.security import hash_api_key
@@ -107,16 +108,11 @@ async def ingest_endpoint(
         )
 
     max_body = int(get_effective_settings(settings).get("max_event_body_bytes", settings.max_event_body_bytes))
-    body = await request.body()
-    if len(body) > max_body:
-        raise HTTPException(
-            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
-            detail=f"Payload exceeds limit of {max_body} bytes",
-        )
+    body = await read_body_limited(request, max_body, allow_compression=True)
 
     try:
         raw_payload = json.loads(body)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid JSON payload",

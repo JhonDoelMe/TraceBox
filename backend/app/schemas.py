@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -12,6 +13,32 @@ KeyType = Literal["server", "browser"]
 RoleType = Literal["admin", "member"]
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{1,62}[a-z0-9]$")
+_EMAIL_RE = re.compile(r"^[^\s@<>\"'\\]{1,64}@[^\s@<>\"'\\]{1,120}\.[^\s@<>\"'\\]{2,32}$")
+
+
+def _validate_optional_http_url(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return ""
+    if any(ch in cleaned for ch in ("\r", "\n", "\x00", " ")):
+        raise ValueError("URL must not contain whitespace or control characters")
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError("URL must start with http:// or https:// and include a valid host")
+    return cleaned.rstrip("/")
+
+
+def _validate_optional_email(value: str | None) -> str | None:
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return ""
+    if not _EMAIL_RE.match(cleaned):
+        raise ValueError("Invalid email address format")
+    return cleaned
 
 
 # --- Ingest ---
@@ -338,6 +365,16 @@ class InstanceSettingsUpdateRequest(BaseModel):
     notify_min_level: Literal["info", "warning", "error", "fatal"] | None = None
     notify_cooldown_seconds: int | None = Field(default=None, ge=0, le=3600)
 
+    @field_validator("public_url", "repo_url")
+    @classmethod
+    def _check_urls(cls, value: str | None) -> str | None:
+        return _validate_optional_http_url(value)
+
+    @field_validator("contact_email")
+    @classmethod
+    def _check_email(cls, value: str | None) -> str | None:
+        return _validate_optional_email(value)
+
 
 class SetupStatusResponse(BaseModel):
     setup_required: bool
@@ -352,6 +389,16 @@ class SetupCompleteRequest(BaseModel):
     org_name: str = Field(default="TraceBox Self-Hosted", min_length=1, max_length=120)
     public_url: str | None = Field(default=None, max_length=255)
     contact_email: str | None = Field(default=None, max_length=120)
+
+    @field_validator("public_url")
+    @classmethod
+    def _check_setup_url(cls, value: str | None) -> str | None:
+        return _validate_optional_http_url(value)
+
+    @field_validator("contact_email")
+    @classmethod
+    def _check_setup_email(cls, value: str | None) -> str | None:
+        return _validate_optional_email(value)
 
 
 class SystemStatusResponse(BaseModel):

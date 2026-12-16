@@ -5,11 +5,15 @@ import html
 from dataclasses import dataclass
 from pathlib import Path
 
+from urllib.parse import urlparse
+
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from fastapi.responses import FileResponse, HTMLResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.database import get_db
+from app.services.security import is_trusted_proxy
 from app.services.settings import get_effective_settings, load_instance_settings
 
 router = APIRouter(tags=["public-hub"])
@@ -119,12 +123,30 @@ def _find_latest_server_zip() -> tuple[Path | None, Path | None]:
     return latest, (sha if sha.is_file() else None)
 
 
+def _safe_http_href(raw: str) -> str:
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    parsed = urlparse(val)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        return ""
+    return val
+
+
 def _resolve_base_url(request: Request, cfg: dict[str, object]) -> str:
-    pub = str(cfg.get("public_url") or "").strip().rstrip("/")
+    pub = _safe_http_href(str(cfg.get("public_url") or "")).rstrip("/")
     if pub:
         return pub
-    scheme = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip()
-    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "tracebox.example.com").split(",")[0].strip()
+    settings = get_settings()
+    peer_ip = request.client.host if request.client else ""
+    if is_trusted_proxy(peer_ip, settings.trusted_proxies):
+        scheme = (request.headers.get("x-forwarded-proto") or request.url.scheme or "https").split(",")[0].strip().lower()
+        host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "tracebox.example.com").split(",")[0].strip()
+    else:
+        scheme = (request.url.scheme or "https").strip().lower()
+        host = (request.headers.get("host") or "tracebox.example.com").split(",")[0].strip()
+    if scheme not in ("http", "https"):
+        scheme = "https"
     return f"{scheme}://{host}"
 
 
@@ -184,7 +206,7 @@ def _render_public_shell(title: str, active_nav: str, body_html: str, cfg: dict[
     version = html.escape(str(cfg["version"]))
     org = html.escape(str(cfg["org_name"]))
     email = str(cfg.get("contact_email") or "").strip()
-    repo_url = str(cfg.get("repo_url") or "").strip()
+    repo_url = _safe_http_href(str(cfg.get("repo_url") or ""))
     email_html = f' · <a href="mailto:{html.escape(email)}">{html.escape(email)}</a>' if email else ""
     repo_html = f' · <a href="{html.escape(repo_url)}" target="_blank" rel="noopener">Репозиторій</a>' if repo_url else ""
 
