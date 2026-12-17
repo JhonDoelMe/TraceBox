@@ -26,7 +26,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/app.css?v=0.9.0-hf4" />
+  <link rel="stylesheet" href="/static/css/app.css?v=0.9.0-hf5" />
 </head>
 <body>
   <!-- PWA Install Top Banner (full-width header banner with "Пізніше") -->
@@ -369,15 +369,19 @@
             <div id="createProjectBox" class="divider-top">
               <h3>Новий проєкт</h3>
               <form id="createProjectForm" class="form-grid">
-                <input id="projName" type="text" placeholder="Назва проєкту (напр. My Backend)" required />
-                <input id="projSlug" type="text" placeholder="Slug (напр. my-backend)" required />
+                <label class="field-label" for="projName">Назва проєкту</label>
+                <input id="projName" type="text" placeholder="Напр. Мій сервіс" required />
+                <label class="field-label" for="projSlug">Ідентифікатор (латиницею, без пробілів)</label>
+                <input id="projSlug" type="text" placeholder="Напр. my-service" required />
+                <label class="field-label" for="projPlatform">Платформа</label>
                 <select id="projPlatform">
                   <option value="python">Python / FastAPI</option>
-                  <option value="javascript">JavaScript / Web</option>
+                  <option value="javascript">JavaScript / Веб</option>
                   <option value="android">Android / Capacitor</option>
                   <option value="other">Інше</option>
                 </select>
-                <input id="projRetention" type="number" min="1" max="365" value="30" title="Зберігати події (днів)" />
+                <label class="field-label" for="projRetention">Термін зберігання подій (днів, 1–365)</label>
+                <input id="projRetention" type="number" min="1" max="365" value="30" placeholder="30" />
                 <button type="submit" class="btn btn-primary btn-sm">Створити проєкт</button>
               </form>
             </div>
@@ -871,6 +875,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/app.js?v=0.9.0-hf4"></script>
+  <script src="/static/js/app.js?v=0.9.0-hf5"></script>
 </body>
 </html>
