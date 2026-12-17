@@ -26,7 +26,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/app.css?v=0.8.4" />
+  <link rel="stylesheet" href="/static/css/app.css?v=0.9.0" />
 </head>
 <body>
   <!-- PWA Install Top Banner (full-width header banner with "Пізніше") -->
@@ -54,7 +54,7 @@
           <img src="/static/icons/logo.svg" alt="TraceBox" width="48" height="48" />
           <div>
             <h1>Початкове налаштування</h1>
-            <p class="muted">Zero-.env майстер · <span class="js-app-version">v0.8.4</span></p>
+            <p class="muted">Zero-.env майстер · <span class="js-app-version">v0.9.0</span></p>
           </div>
         </div>
         <p class="muted" style="margin-bottom: 14px;">Створіть першого адміністратора та задайте параметри інстансу. Після завершення майстер автоматично вимкнеться.</p>
@@ -94,12 +94,16 @@
           <img src="/static/icons/logo.svg" alt="TraceBox" width="48" height="48" />
           <div>
             <h1 class="js-brand-name">TraceBox</h1>
-            <p class="muted">Self-hosted error tracker · <span class="js-app-version">v0.8.4</span></p>
+            <p class="muted">Self-hosted error tracker · <span class="js-app-version">v0.9.0</span></p>
           </div>
+        </div>
+        <div id="authModeTabs" class="status-pills" style="margin-bottom: 14px;">
+          <button type="button" class="pill active" data-auth-mode="login">Вхід</button>
+          <button type="button" class="pill" data-auth-mode="register" id="authTabRegister">Реєстрація</button>
         </div>
         <form id="loginForm" class="form-stack">
           <label class="field">
-            <span>Логін</span>
+            <span>Логін або Email</span>
             <input id="loginUsername" type="text" autocomplete="username" autocapitalize="none" required />
           </label>
           <label class="field">
@@ -113,6 +117,34 @@
           <div id="loginError" class="alert-error hidden"></div>
           <button type="submit" class="btn btn-primary btn-full">Увійти</button>
         </form>
+        <form id="registerForm" class="form-stack hidden">
+          <label class="field">
+            <span>Логін (латиниця, цифри, . _ -)</span>
+            <input id="regUsername" type="text" autocomplete="username" autocapitalize="none" minlength="3" maxlength="64" required />
+          </label>
+          <label class="field">
+            <span>Email</span>
+            <input id="regEmail" type="email" autocomplete="email" maxlength="160" required />
+          </label>
+          <label class="field">
+            <span>Ім'я (необов'язково)</span>
+            <input id="regFullName" type="text" autocomplete="name" maxlength="120" />
+          </label>
+          <label class="field">
+            <span>Пароль (мін. 8 символів)</span>
+            <input id="regPassword" type="password" autocomplete="new-password" minlength="8" maxlength="128" required />
+          </label>
+          <p class="muted" style="font-size: 0.78rem; margin: 0;">Нові користувачі отримують базову роль <strong>user</strong> (перегляд і нотатки). Підвищення прав виконує адміністратор.</p>
+          <div id="registerError" class="alert-error hidden"></div>
+          <button type="submit" class="btn btn-primary btn-full">Зареєструватися</button>
+        </form>
+        <div id="googleAuthBlock" class="hidden" style="margin-top: 14px;">
+          <div class="auth-divider"><span>або</span></div>
+          <a id="googleLoginBtn" href="/api/v1/auth/google/start?mode=login" class="btn btn-secondary btn-full google-oauth-btn">
+            <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" style="stroke:none;fill:currentColor;"><path d="M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5a4.7 4.7 0 0 1-2 3.1v2.6h3.3c1.9-1.8 3-4.4 3-7.5z"/><path d="M12 22c2.8 0 5.1-.9 6.8-2.5l-3.3-2.6c-.9.6-2.1 1-3.5 1-2.7 0-5-1.8-5.8-4.3H2.8v2.7A10 10 0 0 0 12 22z"/><path d="M6.2 13.6a6 6 0 0 1 0-3.2V7.7H2.8a10 10 0 0 0 0 8.6l3.4-2.7z"/><path d="M12 5.9c1.5 0 2.9.5 3.9 1.5l2.9-2.9A10 10 0 0 0 2.8 7.7l3.4 2.7C7 7.8 9.3 5.9 12 5.9z"/></svg>
+            <span>Увійти через Google</span>
+          </a>
+        </div>
       </div>
       <footer class="app-footer login-footer">
         <div class="footer-container">
@@ -140,7 +172,7 @@
       <div class="drawer-brand">
         <img src="/static/icons/logo.svg" alt="TraceBox" width="28" height="28" />
         <strong class="js-brand-name">TraceBox</strong>
-        <span class="version-chip js-app-version">v0.8.4</span>
+        <span class="version-chip js-app-version">v0.9.0</span>
       </div>
       <button id="drawerCloseBtn" class="icon-btn" type="button" aria-label="Закрити меню"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
     </div>
@@ -179,7 +211,7 @@
           <a href="#issues" class="brand-link" id="brandHomeLink">
             <img src="/static/icons/logo.svg" alt="TraceBox" width="28" height="28" />
             <span class="brand-name js-brand-name">TraceBox</span>
-            <span class="version-chip js-app-version">v0.8.4</span>
+            <span class="version-chip js-app-version">v0.9.0</span>
           </a>
         </div>
 
@@ -483,10 +515,10 @@
         <div class="card" style="margin-bottom: 14px; padding: 12px 16px;">
           <div class="status-pills" id="settingsSubTabs">
             <button type="button" class="pill active" data-subtab="branding">Брендинг і Legal</button>
-            <button type="button" class="pill" data-subtab="security">Безпека і Маскування</button>
+            <button type="button" class="pill" data-subtab="security">Безпека і OAuth</button>
             <button type="button" class="pill" data-subtab="notifications">Сповіщення</button>
             <button type="button" class="pill" data-subtab="storage">Сховище і Бекапи</button>
-            <button type="button" class="pill" data-subtab="users">Користувачі</button>
+            <button type="button" class="pill" data-subtab="users">Команда</button>
             <button type="button" class="pill" data-subtab="audit">Аудит</button>
           </div>
         </div>
@@ -563,6 +595,43 @@
                 </label>
                 <div>
                   <button type="submit" class="btn btn-primary">Зберегти налаштування безпеки</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-bottom: 14px;">
+              <div class="card-header">
+                <h2>Реєстрація та Google OAuth 2.0</h2>
+              </div>
+              <p class="muted" style="margin-bottom: 12px;">Усі нові користувачі, що реєструються самостійно або через Google, отримують стартову роль <code>user</code>. Підвищення до <code>member</code> / <code>admin</code> виконує адміністратор у вкладці «Команда».</p>
+              <div class="form-stack">
+                <label class="checkbox-row">
+                  <input id="setAllowSelfReg" type="checkbox" checked />
+                  <span>Дозволити самостійну реєстрацію (вручну та через Google)</span>
+                </label>
+                <label class="checkbox-row">
+                  <input id="setGoogleOAuthEnabled" type="checkbox" />
+                  <span>Увімкнути вхід і реєстрацію через Google OAuth 2.0</span>
+                </label>
+                <div class="two-col-compact">
+                  <label class="field">
+                    <span>Google Client ID</span>
+                    <input id="setGoogleClientId" type="text" maxlength="255" placeholder="xxxx.apps.googleusercontent.com" autocomplete="off" />
+                  </label>
+                  <label class="field">
+                    <span>Google Client Secret</span>
+                    <input id="setGoogleClientSecret" type="password" maxlength="255" placeholder="GOCSPX-..." autocomplete="new-password" />
+                  </label>
+                </div>
+                <div class="field">
+                  <span>Authorized Redirect URI (для Google Cloud Console)</span>
+                  <div style="display:flex;gap:8px;align-items:center;">
+                    <input id="googleRedirectUriHint" type="text" readonly style="flex:1;font-family:var(--mono);font-size:0.78rem;" />
+                    <button id="copyGoogleRedirectBtn" type="button" class="btn btn-ghost btn-sm">Копіювати</button>
+                  </div>
+                </div>
+                <div>
+                  <button type="submit" class="btn btn-primary">Зберегти налаштування OAuth</button>
                 </div>
               </div>
             </div>
@@ -659,18 +728,27 @@
           </div>
         </form>
 
-        <!-- Sub-tab 4: Users Management -->
-        <div id="subtab-users" class="settings-subpanel hidden" style="max-width: 780px; margin: 0 auto;">
+        <!-- Sub-tab 4: Team & Access Management -->
+        <div id="subtab-users" class="settings-subpanel hidden" style="max-width: 920px; margin: 0 auto;">
           <div id="adminUsersCard" class="card">
-            <div class="card-header"><h2>Користувачі системи</h2></div>
+            <div class="card-header">
+              <div>
+                <h2>Керування командою та доступами</h2>
+                <p class="muted" style="margin-top: 2px; font-size: 0.82rem;">Ролі: <strong>user</strong> (перегляд і нотатки), <strong>member</strong> (вирішення/ігнор помилок), <strong>admin</strong> (повний доступ).</p>
+              </div>
+            </div>
+            <div id="teamStatsBar" class="team-stats-bar"></div>
             <div id="usersList" class="stack-sm"></div>
             <div class="divider-top">
-              <h3>Додати користувача</h3>
+              <h3>Додати учасника вручну</h3>
               <form id="createUserForm" class="form-grid">
                 <input id="newUsername" type="text" placeholder="Логін" minlength="3" required />
+                <input id="newUserEmail" type="email" placeholder="Email (необов'язково)" maxlength="160" />
+                <input id="newUserFullName" type="text" placeholder="Ім'я (необов'язково)" maxlength="120" />
                 <input id="newUserPassword" type="password" placeholder="Пароль (мін. 8)" minlength="8" required />
                 <select id="newUserRole">
-                  <option value="member">member (перегляд / статуси / нотатки)</option>
+                  <option value="user" selected>user (перегляд і нотатки)</option>
+                  <option value="member">member (робота з помилками)</option>
                   <option value="admin">admin (повний доступ)</option>
                 </select>
                 <button type="submit" class="btn btn-primary btn-sm">Створити</button>
@@ -713,6 +791,14 @@
                 <span id="profilePushStatus" class="muted"></span>
               </div>
             </div>
+            <div class="divider-top" id="profileGoogleSection">
+              <div class="muted" style="margin-bottom: 8px;">Google-акаунт (OAuth 2.0)</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
+                <span id="profileGoogleStatus" class="badge">Не прив'язано</span>
+                <a id="profileGoogleLinkBtn" href="/api/v1/auth/google/start?mode=link" class="btn btn-secondary btn-sm hidden">Прив'язати Google</a>
+                <button id="profileGoogleUnlinkBtn" type="button" class="btn btn-danger btn-sm hidden">Відв'язати Google</button>
+              </div>
+            </div>
             <div class="divider-top">
               <div class="muted" style="margin-bottom: 8px;">Тема оформлення</div>
               <div class="theme-segmented" id="profileThemeGroup">
@@ -732,9 +818,9 @@
               <button id="logoutAllBtn" type="button" class="btn btn-danger btn-sm">Завершити всі активні сесії</button>
             </div>
             <div class="divider-top">
-              <h3>Зміна пароля</h3>
+              <h3 id="passwordFormTitle">Зміна пароля</h3>
               <form id="changePasswordForm" class="form-stack">
-                <label class="field">
+                <label class="field" id="curPasswordField">
                   <span>Поточний пароль</span>
                   <input id="curPassword" type="password" required />
                 </label>
@@ -742,7 +828,7 @@
                   <span>Новий пароль (мін. 8 символів)</span>
                   <input id="newPassword" type="password" minlength="8" required />
                 </label>
-                <button type="submit" class="btn btn-primary btn-sm">Оновити пароль</button>
+                <button type="submit" class="btn btn-primary btn-sm" id="passwordSubmitBtn">Оновити пароль</button>
               </form>
             </div>
           </div>
@@ -767,7 +853,7 @@
           <span class="status-metric">
             <span class="status-pulse-dot" aria-hidden="true"></span>
             <strong class="js-brand-name">TraceBox</strong>
-            <span class="version-chip js-app-version">v0.8.4</span>
+            <span class="version-chip js-app-version">v0.9.0</span>
           </span>
           <span class="footer-dot">•</span>
           <span class="status-metric muted">Self-Hosted Error Tracker</span>
@@ -785,6 +871,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/app.js?v=0.8.4"></script>
+  <script src="/static/js/app.js?v=0.9.0"></script>
 </body>
 </html>

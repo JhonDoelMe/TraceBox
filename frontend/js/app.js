@@ -315,12 +315,68 @@
     $("setupView").classList.remove("hidden");
   }
 
+  function applyAuthProvidersUI(providers) {
+    const allowReg = providers ? Boolean(providers.allow_self_registration) : Boolean(state.publicConfig?.allow_self_registration ?? true);
+    const googleEnabled = providers
+      ? Boolean(providers.google_enabled)
+      : Boolean(state.publicConfig?.google_oauth_enabled && state.publicConfig?.google_client_id && state.publicConfig?.google_client_secret_set);
+    state.authProviders = { allow_self_registration: allowReg, google_enabled: googleEnabled };
+
+    if ($("authModeTabs")) {
+      $("authModeTabs").classList.toggle("hidden", !allowReg);
+      if (!allowReg) {
+        $("loginForm")?.classList.remove("hidden");
+        $("registerForm")?.classList.add("hidden");
+      }
+    }
+    if ($("googleAuthBlock")) {
+      $("googleAuthBlock").classList.toggle("hidden", !googleEnabled);
+    }
+  }
+
+  async function loadAuthProviders() {
+    try {
+      const p = await api("/api/v1/auth/providers");
+      applyAuthProvidersUI(p);
+    } catch (_) {
+      applyAuthProvidersUI(null);
+    }
+  }
+
+  function handleOAuthRedirectParams() {
+    const params = new URLSearchParams(window.location.search);
+    const ok = params.get("oauth");
+    const err = params.get("oauth_error");
+    if (!ok && !err) return;
+    const cleanUrl = window.location.pathname + window.location.hash;
+    window.history.replaceState({}, "", cleanUrl);
+    if (ok === "registered") {
+      showToast("Реєстрація через Google успішна! Ваша роль: user");
+    } else if (ok === "linked") {
+      showToast("Google-акаунт успішно прив'язано");
+    } else if (ok === "ok") {
+      showToast("Успішний вхід через Google");
+    } else if (err) {
+      const errMap = {
+        cancelled: "Вхід через Google скасовано",
+        invalid_state: "Недійсний стан OAuth (спробуйте ще раз)",
+        disabled: "Google OAuth вимкнено адміністратором",
+        registration_disabled: "Самостійна реєстрація вимкнена адміністратором",
+        account_disabled: "Ваш обліковий запис заблоковано адміністратором",
+        google_already_linked: "Цей Google-акаунт уже прив'язаний до іншого користувача",
+        unverified_email: "Email у Google не підтверджено",
+      };
+      showToast(errMap[err] || `Помилка Google OAuth: ${err}`);
+    }
+  }
+
   function showLogin() {
     clearSessionState();
     closeDrawer();
     $("appShell").classList.add("hidden");
     $("setupView").classList.add("hidden");
     $("loginView").classList.remove("hidden");
+    loadAuthProviders();
   }
 
   async function enterApp(user) {
@@ -333,6 +389,7 @@
     $("drawerUserLabel").textContent = label;
 
     const isAdmin = user.role === "admin";
+    const canMutateIssues = user.role === "admin" || user.role === "member";
     document.querySelectorAll(".js-admin-only").forEach((el) => {
       el.classList.toggle("hidden", !isAdmin);
     });
@@ -340,6 +397,9 @@
     $("adminUsersCard").classList.toggle("hidden", !isAdmin);
     $("btnDeleteIssue").classList.toggle("hidden", !isAdmin);
     $("bulkDeleteBtn").classList.toggle("hidden", !isAdmin);
+    ["btnResolve", "btnIgnore", "btnReopen", "bulkResolveBtn", "bulkIgnoreBtn", "bulkReopenBtn"].forEach((id) => {
+      if ($(id)) $(id).classList.toggle("hidden", !canMutateIssues);
+    });
 
     await loadProjects();
     switchTab("issues");
@@ -360,6 +420,8 @@
     initPwa();
     bindEvents();
     await loadPublicConfig();
+    await loadAuthProviders();
+    handleOAuthRedirectParams();
     try {
       const setup = await api("/api/v1/setup/status");
       if (setup && setup.setup_required) {
@@ -442,6 +504,19 @@
     if ($("setNotifyRegression")) $("setNotifyRegression").checked = Boolean(cfg.notify_regression);
     if ($("setNotifyMinLevel")) $("setNotifyMinLevel").value = cfg.notify_min_level || "error";
     if ($("setNotifyCooldown")) $("setNotifyCooldown").value = String(cfg.notify_cooldown_seconds ?? 60);
+    if ($("setAllowSelfReg")) $("setAllowSelfReg").checked = cfg.allow_self_registration !== false;
+    if ($("setGoogleOAuthEnabled")) $("setGoogleOAuthEnabled").checked = Boolean(cfg.google_oauth_enabled);
+    if ($("setGoogleClientId")) $("setGoogleClientId").value = cfg.google_client_id || "";
+    if ($("setGoogleClientSecret")) {
+      $("setGoogleClientSecret").value = "";
+      $("setGoogleClientSecret").placeholder = cfg.google_client_secret_set
+        ? "Збережено (залиште порожнім, щоб не змінювати)"
+        : "GOCSPX-...";
+    }
+    if ($("googleRedirectUriHint")) {
+      const base = (cfg.public_url || window.location.origin).replace(/\/+$/, "");
+      $("googleRedirectUriHint").value = `${base}/api/v1/auth/google/callback`;
+    }
   }
 
   /* Notification Center (Bell) + Web Push (VAPID) */
@@ -718,7 +793,9 @@
       }
       const acctRows = [
         ["Логін", prof.username],
+        ["Email", state.user?.email || "—"],
         ["Роль / Статус", `${prof.role} · ${prof.is_active ? "активний" : "заблоковано"}`],
+        ["Авторизація", state.user?.auth_provider === "both" ? "Google + Пароль" : state.user?.auth_provider === "google" ? "Google OAuth" : "Локальний пароль"],
         ["Створено", formatDateTime(prof.created_at)],
         ["Останній вхід", prof.last_login_at ? `${formatDateTime(prof.last_login_at)}${prof.last_login_ip ? ` (${prof.last_login_ip})` : ""}` : "—"],
         ["Проєкти / Ключі", `${prof.projects_count} / ${prof.active_keys_count} активн.`],
@@ -727,6 +804,24 @@
       $("profileSummaryGrid").innerHTML = acctRows
         .map(([k, v]) => `<div class="kv-item"><div class="kv-key">${escapeHtml(k)}</div><div class="mono">${escapeHtml(v)}</div></div>`)
         .join("");
+
+      const googleLinked = Boolean(state.user?.google_linked);
+      const googleEnabled = Boolean(state.authProviders?.google_enabled);
+      if ($("profileGoogleStatus")) {
+        $("profileGoogleStatus").textContent = googleLinked ? "Прив'язано" : "Не прив'язано";
+        $("profileGoogleStatus").className = googleLinked ? "badge badge-resolved" : "badge";
+      }
+      if ($("profileGoogleLinkBtn")) {
+        $("profileGoogleLinkBtn").classList.toggle("hidden", googleLinked || !googleEnabled);
+      }
+      if ($("profileGoogleUnlinkBtn")) {
+        $("profileGoogleUnlinkBtn").classList.toggle("hidden", !googleLinked || state.user?.auth_provider === "google");
+      }
+      const isGoogleOnly = state.user?.auth_provider === "google";
+      if ($("curPasswordField")) $("curPasswordField").classList.toggle("hidden", isGoogleOnly);
+      if ($("curPassword")) $("curPassword").required = !isGoogleOnly;
+      if ($("passwordFormTitle")) $("passwordFormTitle").textContent = isGoogleOnly ? "Встановити локальний пароль" : "Зміна пароля";
+      if ($("passwordSubmitBtn")) $("passwordSubmitBtn").textContent = isGoogleOnly ? "Встановити пароль" : "Оновити пароль";
 
       const sessRows = [
         ["Поточний IP", prof.session_ip || "—"],
@@ -1486,45 +1581,149 @@
     return lines.join("\n");
   }
 
-  /* Users (Admin: full management) */
+  /* Team & Access Management (Admin) */
   async function loadUsers() {
     const users = await api("/api/v1/users");
+    const projects = state.projects || [];
+
+    const statsEl = $("teamStatsBar");
+    if (statsEl) {
+      const admins = users.filter((u) => u.role === "admin").length;
+      const members = users.filter((u) => u.role === "member").length;
+      const regular = users.filter((u) => u.role === "user").length;
+      const googleCnt = users.filter((u) => u.google_linked).length;
+      statsEl.innerHTML = [
+        ["Усього", users.length],
+        ["Адміни", admins],
+        ["Учасники (member)", members],
+        ["Користувачі (user)", regular],
+        ["Через Google", googleCnt],
+      ]
+        .map(([lbl, val]) => `<div class="team-stat-chip"><span class="label">${escapeHtml(lbl)}</span><span class="val">${val}</span></div>`)
+        .join("");
+    }
+
     const container = $("usersList");
     container.innerHTML = users
       .map((u) => {
         const isSelf = u.id === state.user?.id;
+        const initials = (u.full_name || u.username || "?").slice(0, 2).toUpperCase();
+        const avatarHtml = u.avatar_url
+          ? `<img src="${escapeHtml(u.avatar_url)}" alt="" referrerpolicy="no-referrer" />`
+          : escapeHtml(initials);
+        const providerBadge = u.google_linked
+          ? (u.auth_provider === "both" ? '<span class="badge badge-info">Google + Пароль</span>' : '<span class="badge badge-info">Google</span>')
+          : '<span class="badge">Локальний</span>';
+        const roleBadgeClass = u.role === "admin" ? "badge-error" : u.role === "member" ? "badge-resolved" : "badge-warning";
+        const assignedSet = new Set(u.project_ids || []);
+        const projectChecks = projects
+          .map(
+            (p) => `
+              <label class="team-project-check">
+                <input type="checkbox" data-user-proj="${u.id}" value="${p.id}" ${assignedSet.has(p.id) ? "checked" : ""} ${u.all_projects_access ? "disabled" : ""} />
+                <span>${escapeHtml(p.name)}</span>
+              </label>`
+          )
+          .join("");
+
         return `
-        <div class="list-item">
-          <div>
-            <strong>${escapeHtml(u.username)}</strong>
-            <span class="badge">${escapeHtml(u.role)}</span>
-            ${u.is_active ? "" : '<span class="badge badge-error">заблоковано</span>'}
-            ${isSelf ? '<span class="badge badge-info">ви</span>' : ""}
-            <div class="muted">${formatDateTime(u.created_at)}</div>
+        <div class="team-member-card" data-member-card="${u.id}">
+          <div class="team-member-top">
+            <div class="team-member-ident">
+              <div class="team-avatar">${avatarHtml}</div>
+              <div>
+                <div>
+                  <strong>${escapeHtml(u.username)}</strong>
+                  ${u.full_name ? `<span class="muted">(${escapeHtml(u.full_name)})</span>` : ""}
+                  <span class="badge ${roleBadgeClass}">${escapeHtml(u.role)}</span>
+                  ${providerBadge}
+                  ${u.is_active ? "" : '<span class="badge badge-error">заблоковано</span>'}
+                  ${isSelf ? '<span class="badge badge-info">ви</span>' : ""}
+                </div>
+                <div class="muted" style="font-size: 0.78rem;">
+                  ${u.email ? `${escapeHtml(u.email)} · ` : ""}Створено: ${formatDateTime(u.created_at)}${u.last_login_at ? ` · Вхід: ${formatDateTime(u.last_login_at)}` : ""}
+                </div>
+              </div>
+            </div>
+            ${
+              isSelf
+                ? ""
+                : `<div class="team-member-controls">
+                     <select class="input-sm" data-user-role-select="${u.id}" aria-label="Роль користувача">
+                       <option value="user" ${u.role === "user" ? "selected" : ""}>user</option>
+                       <option value="member" ${u.role === "member" ? "selected" : ""}>member</option>
+                       <option value="admin" ${u.role === "admin" ? "selected" : ""}>admin</option>
+                     </select>
+                     <button type="button" class="btn btn-secondary btn-sm" data-user-toggle="${u.id}" data-cur-active="${u.is_active ? "1" : "0"}">${u.is_active ? "Заблокувати" : "Розблокувати"}</button>
+                     <button type="button" class="btn btn-ghost btn-sm" data-user-reset="${u.id}" data-uname="${escapeHtml(u.username)}">Пароль</button>
+                     <button type="button" class="btn btn-danger btn-sm" data-user-del="${u.id}" data-uname="${escapeHtml(u.username)}">Видалити</button>
+                   </div>`
+            }
           </div>
           ${
-            isSelf
-              ? ""
-              : `<div class="key-actions">
-                   <button type="button" class="btn btn-secondary btn-sm" data-user-role="${u.id}" data-cur-role="${escapeHtml(u.role)}">⇄ ${u.role === "admin" ? "member" : "admin"}</button>
-                   <button type="button" class="btn btn-secondary btn-sm" data-user-toggle="${u.id}" data-cur-active="${u.is_active ? "1" : "0"}">${u.is_active ? "Заблокувати" : "Розблокувати"}</button>
-                   <button type="button" class="btn btn-ghost btn-sm" data-user-reset="${u.id}" data-uname="${escapeHtml(u.username)}">Пароль</button>
-                   <button type="button" class="btn btn-danger btn-sm" data-user-del="${u.id}" data-uname="${escapeHtml(u.username)}">Видалити</button>
+            u.role === "admin"
+              ? '<div class="team-projects-box"><span class="muted">Адміністратор має повний доступ до всіх проєктів та налаштувань.</span></div>'
+              : `<div class="team-projects-box">
+                   <label class="checkbox-row" style="margin:0;">
+                     <input type="checkbox" data-user-all-proj="${u.id}" ${u.all_projects_access ? "checked" : ""} />
+                     <span><strong>Усі проєкти</strong></span>
+                   </label>
+                   ${projects.length ? projectChecks : '<span class="muted">Проєктів ще немає</span>'}
                  </div>`
           }
         </div>`;
       })
       .join("");
 
-    container.querySelectorAll("[data-user-role]").forEach((btn) => {
-      btn.addEventListener("click", async () => {
-        const nextRole = btn.dataset.curRole === "admin" ? "member" : "admin";
-        await api(`/api/v1/users/${btn.dataset.userRole}`, {
-          method: "PATCH",
-          body: JSON.stringify({ role: nextRole }),
-        });
-        showToast(`Роль змінено на ${nextRole}`);
-        loadUsers();
+    container.querySelectorAll("[data-user-role-select]").forEach((sel) => {
+      sel.addEventListener("change", async () => {
+        try {
+          await api(`/api/v1/users/${sel.dataset.userRoleSelect}`, {
+            method: "PATCH",
+            body: JSON.stringify({ role: sel.value }),
+          });
+          showToast(`Роль змінено на ${sel.value}`);
+          loadUsers();
+        } catch (err) {
+          showToast(err.message);
+          loadUsers();
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-user-all-proj]").forEach((chk) => {
+      chk.addEventListener("change", async () => {
+        const uid = chk.dataset.userAllProj;
+        const allAccess = chk.checked;
+        const selectedIds = Array.from(container.querySelectorAll(`[data-user-proj="${uid}"]:checked`)).map((el) => Number(el.value));
+        try {
+          await api(`/api/v1/users/${uid}`, {
+            method: "PATCH",
+            body: JSON.stringify({ all_projects_access: allAccess, project_ids: selectedIds }),
+          });
+          showToast(allAccess ? "Надано доступ до всіх проєктів" : "Увімкнено вибірковий доступ по проєктах");
+          loadUsers();
+        } catch (err) {
+          showToast(err.message);
+          loadUsers();
+        }
+      });
+    });
+
+    container.querySelectorAll("[data-user-proj]").forEach((chk) => {
+      chk.addEventListener("change", async () => {
+        const uid = chk.dataset.userProj;
+        const selectedIds = Array.from(container.querySelectorAll(`[data-user-proj="${uid}"]:checked`)).map((el) => Number(el.value));
+        try {
+          await api(`/api/v1/users/${uid}`, {
+            method: "PATCH",
+            body: JSON.stringify({ all_projects_access: false, project_ids: selectedIds }),
+          });
+          showToast("Доступ до проєктів оновлено");
+        } catch (err) {
+          showToast(err.message);
+          loadUsers();
+        }
       });
     });
 
@@ -1587,6 +1786,8 @@
         });
         $("setupPassword").value = "";
         await loadPublicConfig();
+    await loadAuthProviders();
+    handleOAuthRedirectParams();
         await enterApp(res.user);
         showToast("Налаштування завершено! Ласкаво просимо.");
       } catch (err) {
@@ -1594,6 +1795,64 @@
         $("setupError").classList.remove("hidden");
       }
     });
+
+    document.querySelectorAll("#authModeTabs [data-auth-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.authMode;
+        document.querySelectorAll("#authModeTabs [data-auth-mode]").forEach((b) => {
+          b.classList.toggle("active", b === btn);
+        });
+        $("loginForm").classList.toggle("hidden", mode !== "login");
+        $("registerForm").classList.toggle("hidden", mode !== "register");
+        $("loginError").classList.add("hidden");
+        $("registerError").classList.add("hidden");
+      });
+    });
+
+    if ($("registerForm")) {
+      $("registerForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        $("registerError").classList.add("hidden");
+        try {
+          const res = await api("/api/v1/auth/register", {
+            method: "POST",
+            body: JSON.stringify({
+              username: $("regUsername").value.trim(),
+              email: $("regEmail").value.trim(),
+              full_name: $("regFullName").value.trim() || null,
+              password: $("regPassword").value,
+            }),
+          });
+          $("regPassword").value = "";
+          showToast("Реєстрація успішна! Ваша роль: user");
+          await enterApp(res.user);
+        } catch (err) {
+          $("registerError").textContent = err.message;
+          $("registerError").classList.remove("hidden");
+        }
+      });
+    }
+
+    if ($("copyGoogleRedirectBtn")) {
+      $("copyGoogleRedirectBtn").addEventListener("click", () => {
+        const uri = $("googleRedirectUriHint")?.value || "";
+        if (uri) copyText(uri, "Redirect URI скопійовано");
+      });
+    }
+
+    if ($("profileGoogleUnlinkBtn")) {
+      $("profileGoogleUnlinkBtn").addEventListener("click", async () => {
+        if (!confirm("Відв'язати Google-акаунт від вашого профілю?")) return;
+        try {
+          const updated = await api("/api/v1/auth/google/unlink", { method: "POST" });
+          state.user = updated;
+          showToast("Google-акаунт відв'язано");
+          loadProfileSummary();
+        } catch (err) {
+          showToast(err.message);
+        }
+      });
+    }
 
     $("loginForm").addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -1911,9 +2170,22 @@
             notify_regression: $("setNotifyRegression") ? $("setNotifyRegression").checked : true,
             notify_min_level: $("setNotifyMinLevel") ? $("setNotifyMinLevel").value : "error",
             notify_cooldown_seconds: $("setNotifyCooldown") ? Number($("setNotifyCooldown").value) : 60,
+            allow_self_registration: $("setAllowSelfReg") ? $("setAllowSelfReg").checked : true,
+            google_oauth_enabled: $("setGoogleOAuthEnabled") ? $("setGoogleOAuthEnabled").checked : false,
+            google_client_id: $("setGoogleClientId") ? $("setGoogleClientId").value.trim() : "",
+            ...($("setGoogleClientSecret") && $("setGoogleClientSecret").value.trim()
+              ? { google_client_secret: $("setGoogleClientSecret").value.trim() }
+              : {}),
           }),
         });
         applyPublicConfig(updated);
+        await loadAuthProviders();
+        if ($("setGoogleClientSecret")) {
+          $("setGoogleClientSecret").value = "";
+          $("setGoogleClientSecret").placeholder = updated.google_client_secret_set
+            ? "Збережено (залиште порожнім, щоб не змінювати)"
+            : "GOCSPX-...";
+        }
         showToast("Налаштування інстансу збережено");
       } catch (err) {
         showToast(err.message);
@@ -2083,16 +2355,27 @@
     $("changePasswordForm").addEventListener("submit", async (e) => {
       e.preventDefault();
       try {
-        await api("/api/v1/auth/change-password", {
-          method: "POST",
-          body: JSON.stringify({
-            current_password: $("curPassword").value,
-            new_password: $("newPassword").value,
-          }),
-        });
-        $("curPassword").value = "";
-        $("newPassword").value = "";
-        showToast("Пароль оновлено");
+        if (state.user?.auth_provider === "google") {
+          await api("/api/v1/auth/set-password", {
+            method: "POST",
+            body: JSON.stringify({ new_password: $("newPassword").value }),
+          });
+          state.user.auth_provider = "both";
+          $("newPassword").value = "";
+          showToast("Локальний пароль встановлено");
+          loadProfileSummary();
+        } else {
+          await api("/api/v1/auth/change-password", {
+            method: "POST",
+            body: JSON.stringify({
+              current_password: $("curPassword").value,
+              new_password: $("newPassword").value,
+            }),
+          });
+          $("curPassword").value = "";
+          $("newPassword").value = "";
+          showToast("Пароль оновлено");
+        }
       } catch (err) {
         showToast(err.message);
       }
@@ -2105,14 +2388,18 @@
           method: "POST",
           body: JSON.stringify({
             username: $("newUsername").value.trim(),
+            email: $("newUserEmail") ? ($("newUserEmail").value.trim() || null) : null,
+            full_name: $("newUserFullName") ? ($("newUserFullName").value.trim() || null) : null,
             password: $("newUserPassword").value,
             role: $("newUserRole").value,
           }),
         });
         $("newUsername").value = "";
+        if ($("newUserEmail")) $("newUserEmail").value = "";
+        if ($("newUserFullName")) $("newUserFullName").value = "";
         $("newUserPassword").value = "";
         await loadUsers();
-        showToast("Користувача створено");
+        showToast("Учасника додано");
       } catch (err) {
         showToast(err.message);
       }

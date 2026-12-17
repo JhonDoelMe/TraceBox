@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
-from app.deps import get_current_user, require_admin
+from app.deps import get_accessible_project_ids, get_current_user, require_admin
 from app.models import ApiKey, Issue, Project, User
 from app.schemas import (
     ApiKeyCreatedResponse,
@@ -83,10 +83,16 @@ def _serialize_key(api_key: ApiKey, now: datetime | None = None) -> ApiKeyRespon
 
 @router.get("", response_model=list[ProjectResponse])
 async def list_projects(
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ProjectResponse]:
-    projects = (await db.execute(select(Project).order_by(Project.id.asc()))).scalars().all()
+    allowed = await get_accessible_project_ids(db, user)
+    stmt = select(Project).order_by(Project.id.asc())
+    if allowed is not None:
+        if not allowed:
+            return []
+        stmt = stmt.where(Project.id.in_(allowed))
+    projects = (await db.execute(stmt)).scalars().all()
     counts_rows = (
         await db.execute(
             select(Issue.project_id, func.count(Issue.id))

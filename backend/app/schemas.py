@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 LevelType = Literal["fatal", "error", "warning", "info", "debug"]
 IssueStatusType = Literal["unresolved", "resolved", "ignored"]
 KeyType = Literal["server", "browser"]
-RoleType = Literal["admin", "member"]
+RoleType = Literal["admin", "member", "user"]
 
 _SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9\-]{1,62}[a-z0-9]$")
 _EMAIL_RE = re.compile(r"^[^\s@<>\"'\\]{1,64}@[^\s@<>\"'\\]{1,120}\.[^\s@<>\"'\\]{2,32}$")
@@ -96,9 +96,33 @@ class IngestEventResponse(BaseModel):
 # --- Auth & Users ---
 
 class LoginRequest(BaseModel):
-    username: str = Field(..., min_length=1, max_length=64)
+    username: str = Field(..., min_length=1, max_length=160)
     password: str = Field(..., min_length=1, max_length=128)
     remember_me: bool = False
+
+
+class RegisterRequest(BaseModel):
+    username: str = Field(..., min_length=3, max_length=64)
+    email: str = Field(..., min_length=5, max_length=160)
+    full_name: str | None = Field(default=None, max_length=120)
+    password: str = Field(..., min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_email(cls, value: str) -> str:
+        cleaned = value.strip().lower()
+        if not _EMAIL_RE.match(cleaned):
+            raise ValueError("Invalid email address")
+        return cleaned
+
+
+class SetPasswordRequest(BaseModel):
+    new_password: str = Field(..., min_length=8, max_length=128)
+
+
+class AuthProvidersResponse(BaseModel):
+    allow_self_registration: bool = True
+    google_enabled: bool = False
 
 
 class ChangePasswordRequest(BaseModel):
@@ -108,14 +132,32 @@ class ChangePasswordRequest(BaseModel):
 
 class UserCreateRequest(BaseModel):
     username: str = Field(..., min_length=3, max_length=64)
+    email: str | None = Field(default=None, max_length=160)
+    full_name: str | None = Field(default=None, max_length=120)
     password: str = Field(..., min_length=8, max_length=128)
-    role: RoleType = "member"
+    role: RoleType = "user"
+    all_projects_access: bool = True
+    project_ids: list[int] = Field(default_factory=list)
+
+    @field_validator("email")
+    @classmethod
+    def _validate_opt_email(cls, value: str | None) -> str | None:
+        return _validate_optional_email(value)
 
 
 class UserUpdateRequest(BaseModel):
+    email: str | None = Field(default=None, max_length=160)
+    full_name: str | None = Field(default=None, max_length=120)
     role: RoleType | None = None
     is_active: bool | None = None
     new_password: str | None = Field(default=None, min_length=8, max_length=128)
+    all_projects_access: bool | None = None
+    project_ids: list[int] | None = None
+
+    @field_validator("email")
+    @classmethod
+    def _validate_opt_email(cls, value: str | None) -> str | None:
+        return _validate_optional_email(value)
 
 
 class UserResponse(BaseModel):
@@ -123,8 +165,16 @@ class UserResponse(BaseModel):
 
     id: int
     username: str
+    email: str | None = None
+    full_name: str | None = None
+    avatar_url: str | None = None
+    auth_provider: str = "local"
+    google_linked: bool = False
     role: str
+    all_projects_access: bool = True
+    project_ids: list[int] = Field(default_factory=list)
     is_active: bool
+    last_login_at: datetime | None = None
     created_at: datetime
 
 
@@ -344,6 +394,10 @@ class InstanceSettingsResponse(BaseModel):
     notify_regression: bool = True
     notify_min_level: str = "error"
     notify_cooldown_seconds: int = 60
+    allow_self_registration: bool = True
+    google_oauth_enabled: bool = False
+    google_client_id: str = ""
+    google_client_secret_set: bool = False
 
 
 class InstanceSettingsUpdateRequest(BaseModel):
@@ -364,6 +418,10 @@ class InstanceSettingsUpdateRequest(BaseModel):
     notify_regression: bool | None = None
     notify_min_level: Literal["info", "warning", "error", "fatal"] | None = None
     notify_cooldown_seconds: int | None = Field(default=None, ge=0, le=3600)
+    allow_self_registration: bool | None = None
+    google_oauth_enabled: bool | None = None
+    google_client_id: str | None = Field(default=None, max_length=255)
+    google_client_secret: str | None = Field(default=None, max_length=255)
 
     @field_validator("public_url", "repo_url")
     @classmethod

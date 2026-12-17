@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings, get_settings
 from app.models import InstanceSetting, utcnow
+from app.services.security import decrypt_secret, encrypt_secret
 
 ALLOWED_SETTING_KEYS: frozenset[str] = frozenset(
     {
@@ -27,6 +28,10 @@ ALLOWED_SETTING_KEYS: frozenset[str] = frozenset(
         "notify_regression",
         "notify_min_level",
         "notify_cooldown_seconds",
+        "allow_self_registration",
+        "google_oauth_enabled",
+        "google_client_id",
+        "google_client_secret",
     }
 )
 
@@ -54,6 +59,9 @@ async def save_instance_settings(db: AsyncSession, updates: dict[str, Any]) -> d
         str_val = str(raw_val).strip()
         if key in ("public_url", "repo_url"):
             str_val = str_val.rstrip("/")
+        if key == "google_client_secret":
+            if str_val and not str_val.startswith("enc:"):
+                str_val = "enc:" + encrypt_secret(str_val, get_settings().secret_key)
         existing = (
             await db.execute(select(InstanceSetting).where(InstanceSetting.key == key))
         ).scalar_one_or_none()
@@ -131,4 +139,22 @@ def get_effective_settings(settings: Settings | None = None) -> dict[str, Any]:
         "notify_cooldown_seconds": _effective_int(
             "notify_cooldown_seconds", 60, min_val=0, max_val=3600
         ),
+        "allow_self_registration": _effective_bool("allow_self_registration", True),
+        "google_oauth_enabled": _effective_bool("google_oauth_enabled", False),
+        "google_client_id": _effective_str("google_client_id", ""),
+        "google_client_secret_set": bool(_effective_str("google_client_secret", "")),
     }
+
+
+def get_google_oauth_credentials(settings: Settings | None = None) -> tuple[bool, str, str]:
+    cfg = settings or get_settings()
+    enabled = _effective_bool("google_oauth_enabled", False)
+    client_id = _effective_str("google_client_id", "").strip()
+    raw_secret = _effective_str("google_client_secret", "").strip()
+    client_secret = ""
+    if raw_secret:
+        if raw_secret.startswith("enc:"):
+            client_secret = decrypt_secret(raw_secret[4:], cfg.secret_key) or ""
+        else:
+            client_secret = raw_secret
+    return (bool(enabled and client_id and client_secret), client_id, client_secret)

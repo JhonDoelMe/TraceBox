@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import User
+from app.models import ProjectMember, User
 from app.services.auth_security import is_token_revoked
 from app.services.security import (
     SESSION_COOKIE_NAME,
@@ -98,3 +98,31 @@ async def require_admin(user: User = Depends(get_current_user)) -> User:
             detail="Admin privileges required",
         )
     return user
+
+
+async def require_member_or_admin(user: User = Depends(get_current_user)) -> User:
+    if user.role not in ("admin", "member"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Member or admin privileges required",
+        )
+    return user
+
+
+async def get_accessible_project_ids(db: AsyncSession, user: User) -> set[int] | None:
+    """Return None if user has unrestricted access to all projects, else set of allowed project IDs."""
+    if user.role == "admin" or getattr(user, "all_projects_access", True):
+        return None
+    rows = (
+        await db.execute(select(ProjectMember.project_id).where(ProjectMember.user_id == user.id))
+    ).scalars().all()
+    return set(rows)
+
+
+async def ensure_project_access(db: AsyncSession, user: User, project_id: int) -> None:
+    allowed = await get_accessible_project_ids(db, user)
+    if allowed is not None and project_id not in allowed:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Access to this project is restricted",
+        )

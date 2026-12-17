@@ -9,7 +9,13 @@ from sqlalchemy import delete, desc, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.deps import get_current_user, require_admin
+from app.deps import (
+    ensure_project_access,
+    get_accessible_project_ids,
+    get_current_user,
+    require_admin,
+    require_member_or_admin,
+)
 from app.models import Event, Issue, IssueNote, Project, User
 from app.schemas import (
     EventDetail,
@@ -92,11 +98,29 @@ def _build_24h_sparkline(timestamps: list[datetime]) -> list[SparklineBucket]:
 @router.get("/stats", response_model=IssuesStatsResponse)
 async def get_issues_stats(
     project_id: int | None = Query(default=None),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> IssuesStatsResponse:
-    issue_filters = [Issue.project_id == project_id] if project_id is not None else []
-    event_filters = [Event.project_id == project_id] if project_id is not None else []
+    allowed = await get_accessible_project_ids(db, user)
+    if project_id is not None and allowed is not None and project_id not in allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access to this project is restricted")
+    if allowed is not None and not allowed:
+        return IssuesStatsResponse(
+            unresolved_count=0,
+            events_24h=0,
+            regressions_count=0,
+            active_projects_count=0,
+            total_issues_count=0,
+        )
+
+    issue_filters = []
+    event_filters = []
+    if project_id is not None:
+        issue_filters.append(Issue.project_id == project_id)
+        event_filters.append(Event.project_id == project_id)
+    elif allowed is not None:
+        issue_filters.append(Issue.project_id.in_(allowed))
+        event_filters.append(Event.project_id.in_(allowed))
 
     unresolved_count = (
         await db.execute(
@@ -123,7 +147,10 @@ async def get_issues_stats(
         )
     ).scalar_one()
 
-    active_projects_count = (await db.execute(select(func.count(Project.id)))).scalar_one()
+    proj_stmt = select(func.count(Project.id))
+    if allowed is not None:
+        proj_stmt = proj_stmt.where(Project.id.in_(allowed))
+    active_projects_count = (await db.execute(proj_stmt)).scalar_one()
 
     return IssuesStatsResponse(
         unresolved_count=unresolved_count,
@@ -137,10 +164,11 @@ async def get_issues_stats(
 @router.post("/bulk", response_model=IssueBulkActionResponse)
 async def bulk_update_issues(
     body: IssueBulkActionRequest,
-    user: User = Depends(get_current_user),
+    user: User = Depends(require_member_or_admin),
     db: AsyncSession = Depends(get_db),
 ) -> IssueBulkActionResponse:
     ids = list(dict.fromkeys(body.issue_ids))
+    allowed = await get_accessible_project_ids(db, user)
     if body.action == "delete":
         if user.role != "admin":
             raise HTTPException(
@@ -151,6 +179,9 @@ async def bulk_update_issues(
         await db.commit()
         return IssueBulkActionResponse(affected=res.rowcount or 0, action=body.action)
 
+    if allowed is not None and not allowed:
+        return IssueBulkActionResponse(affected=0, action=body.action)
+
     status_map = {
         "resolve": ("resolved", False),
         "ignore": ("ignored", False),
@@ -160,7 +191,10 @@ async def bulk_update_issues(
     values: dict[str, Any] = {"status": new_status}
     if new_reg is not None:
         values["is_regression"] = new_reg
-    res = await db.execute(update(Issue).where(Issue.id.in_(ids)).values(**values))
+    stmt = update(Issue).where(Issue.id.in_(ids))
+    if allowed is not None:
+        stmt = stmt.where(Issue.project_id.in_(allowed))
+    res = await db.execute(stmt.values(**values))
     await db.commit()
     return IssueBulkActionResponse(affected=res.rowcount or 0, action=body.action)
 
@@ -175,12 +209,20 @@ async def list_issues(
     sort: str = Query(default="last_seen"),
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=25, ge=1, le=100),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> IssueListResponse:
+    allowed = await get_accessible_project_ids(db, user)
+    if project_id is not None and allowed is not None and project_id not in allowed:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access to this project is restricted")
+    if allowed is not None and not allowed:
+        return IssueListResponse(items=[], total=0, page=page, page_size=page_size)
+
     filters = []
     if project_id is not None:
         filters.append(Issue.project_id == project_id)
+    elif allowed is not None:
+        filters.append(Issue.project_id.in_(allowed))
     if issue_status and issue_status != "all":
         filters.append(Issue.status == issue_status)
     if environment:
@@ -223,7 +265,7 @@ async def list_issues(
 @router.get("/{issue_id}", response_model=IssueDetailResponse)
 async def get_issue_detail(
     issue_id: int,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> IssueDetailResponse:
     row = (
@@ -235,6 +277,7 @@ async def get_issue_detail(
     ).one_or_none()
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    await ensure_project_access(db, user, row[0].project_id)
     issue, project = row
 
     latest_ev = (
@@ -273,12 +316,13 @@ async def list_issue_events(
     issue_id: int,
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> EventListResponse:
-    exists = (await db.execute(select(Issue.id).where(Issue.id == issue_id))).scalar_one_or_none()
-    if exists is None:
+    proj_id = (await db.execute(select(Issue.project_id).where(Issue.id == issue_id))).scalar_one_or_none()
+    if proj_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    await ensure_project_access(db, user, proj_id)
 
     total = (
         await db.execute(select(func.count(Event.id)).where(Event.issue_id == issue_id))
@@ -311,7 +355,7 @@ async def list_issue_events(
 async def get_issue_event(
     issue_id: int,
     event_id: str,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> EventDetail:
     ev = (
@@ -321,18 +365,20 @@ async def get_issue_event(
     ).scalar_one_or_none()
     if ev is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Event not found")
+    await ensure_project_access(db, user, ev.project_id)
     return _event_to_detail(ev)
 
 
 @router.get("/{issue_id}/notes", response_model=list[IssueNoteResponse])
 async def list_issue_notes(
     issue_id: int,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[IssueNoteResponse]:
-    exists = (await db.execute(select(Issue.id).where(Issue.id == issue_id))).scalar_one_or_none()
-    if exists is None:
+    proj_id = (await db.execute(select(Issue.project_id).where(Issue.id == issue_id))).scalar_one_or_none()
+    if proj_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    await ensure_project_access(db, user, proj_id)
     notes = (
         await db.execute(
             select(IssueNote)
@@ -354,9 +400,10 @@ async def create_issue_note(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> IssueNoteResponse:
-    exists = (await db.execute(select(Issue.id).where(Issue.id == issue_id))).scalar_one_or_none()
-    if exists is None:
+    proj_id = (await db.execute(select(Issue.project_id).where(Issue.id == issue_id))).scalar_one_or_none()
+    if proj_id is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    await ensure_project_access(db, user, proj_id)
     text = body.body.strip()
     if not text:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Note cannot be empty")
@@ -379,6 +426,10 @@ async def delete_issue_note(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    proj_id = (await db.execute(select(Issue.project_id).where(Issue.id == issue_id))).scalar_one_or_none()
+    if proj_id is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    await ensure_project_access(db, user, proj_id)
     note = (
         await db.execute(
             select(IssueNote).where(IssueNote.id == note_id, IssueNote.issue_id == issue_id)
@@ -396,7 +447,7 @@ async def delete_issue_note(
 async def update_issue_status(
     issue_id: int,
     body: IssueStatusUpdateRequest,
-    _user: User = Depends(get_current_user),
+    user: User = Depends(require_member_or_admin),
     db: AsyncSession = Depends(get_db),
 ) -> IssueListItem:
     row = (
@@ -409,6 +460,7 @@ async def update_issue_status(
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
     issue, project = row
+    await ensure_project_access(db, user, issue.project_id)
     issue.status = body.status
     if body.status == "resolved":
         issue.is_regression = False
