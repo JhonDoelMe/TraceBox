@@ -56,11 +56,17 @@ async def test_manual_registration_role_user_and_rbac(client: httpx.AsyncClient,
     reg_data = reg.json()
     assert reg_data["user"]["role"] == "user"
     assert reg_data["user"]["email"] == "newdev@example.com"
+    assert reg_data["user"]["all_projects_access"] is False
+    assert reg_data["user"]["project_ids"] == []
     new_uid = reg_data["user"]["id"]
 
-    # Role 'user' can view issues & add notes, but CANNOT resolve/bulk/manage users
-    assert (await client.get("/api/v1/issues")).status_code == 200
-    assert (await client.post(f"/api/v1/issues/{e1['issue_id']}/notes", json={"body": "Investigating"})).status_code == 201
+    # Zero-trust: freshly registered user sees NO projects and NO issues until admin grants access
+    assert (await client.get("/api/v1/projects")).json() == []
+    issues_empty = await client.get("/api/v1/issues")
+    assert issues_empty.status_code == 200
+    assert issues_empty.json()["items"] == []
+    assert (await client.get(f"/api/v1/issues/{e1['issue_id']}")).status_code == 403
+    assert (await client.post(f"/api/v1/issues/{e1['issue_id']}/notes", json={"body": "Unauthorized"})).status_code == 403
     assert (await client.patch(f"/api/v1/issues/{e1['issue_id']}", json={"status": "resolved"})).status_code == 403
     assert (await client.post("/api/v1/issues/bulk", json={"issue_ids": [e1["issue_id"]], "action": "resolve"})).status_code == 403
     assert (await client.get("/api/v1/users")).status_code == 403
@@ -73,7 +79,24 @@ async def test_manual_registration_role_user_and_rbac(client: httpx.AsyncClient,
     )
     assert login_email.status_code == 200
 
-    # Admin restricts newdev to Project Alpha only and promotes to 'member'
+    # Admin grants newdev access to Project Alpha (still role='user')
+    await client.post("/api/v1/auth/logout")
+    await _login_admin(client)
+    grant = await client.patch(
+        f"/api/v1/users/{new_uid}",
+        json={"all_projects_access": False, "project_ids": [p1["id"]]},
+    )
+    assert grant.status_code == 200, grant.text
+
+    # Role 'user' with Alpha access can view Alpha & add notes, but still CANNOT resolve or see Beta
+    await client.post("/api/v1/auth/logout")
+    assert (await client.post("/api/v1/auth/login", json={"username": "newdev", "password": "StrongPassword123!"})).status_code == 200
+    assert [p["id"] for p in (await client.get("/api/v1/projects")).json()] == [p1["id"]]
+    assert (await client.post(f"/api/v1/issues/{e1['issue_id']}/notes", json={"body": "Investigating"})).status_code == 201
+    assert (await client.patch(f"/api/v1/issues/{e1['issue_id']}", json={"status": "resolved"})).status_code == 403
+    assert (await client.get(f"/api/v1/issues/{e2['issue_id']}")).status_code == 403
+
+    # Admin promotes newdev to 'member' on Project Alpha only
     await client.post("/api/v1/auth/logout")
     await _login_admin(client)
     upd = await client.patch(

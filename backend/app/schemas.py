@@ -136,7 +136,7 @@ class UserCreateRequest(BaseModel):
     full_name: str | None = Field(default=None, max_length=120)
     password: str = Field(..., min_length=8, max_length=128)
     role: RoleType = "user"
-    all_projects_access: bool = True
+    all_projects_access: bool = False
     project_ids: list[int] = Field(default_factory=list)
 
     @field_validator("email")
@@ -171,7 +171,7 @@ class UserResponse(BaseModel):
     auth_provider: str = "local"
     google_linked: bool = False
     role: str
-    all_projects_access: bool = True
+    all_projects_access: bool = False
     project_ids: list[int] = Field(default_factory=list)
     is_active: bool
     last_login_at: datetime | None = None

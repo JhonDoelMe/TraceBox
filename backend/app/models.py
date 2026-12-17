@@ -33,7 +33,7 @@ class User(Base):
     auth_provider: Mapped[str] = mapped_column(String(24), nullable=False, default="local")
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[str] = mapped_column(String(24), nullable=False, default="user")
-    all_projects_access: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    all_projects_access: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     last_login_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)

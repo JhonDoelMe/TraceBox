@@ -111,7 +111,7 @@ async def require_member_or_admin(user: User = Depends(get_current_user)) -> Use
 
 async def get_accessible_project_ids(db: AsyncSession, user: User) -> set[int] | None:
     """Return None if user has unrestricted access to all projects, else set of allowed project IDs."""
-    if user.role == "admin" or getattr(user, "all_projects_access", True):
+    if user.role == "admin" or getattr(user, "all_projects_access", False):
         return None
     rows = (
         await db.execute(select(ProjectMember.project_id).where(ProjectMember.user_id == user.id))

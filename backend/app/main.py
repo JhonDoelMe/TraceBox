@@ -153,7 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
                 "default-src 'self'; "
                 "script-src 'self' 'unsafe-inline'; "
                 "style-src 'self' 'unsafe-inline'; "
-                "img-src 'self' data:; "
+                "img-src 'self' data: https://*.googleusercontent.com; "
                 "connect-src 'self'; "
                 "object-src 'none'; "
                 "frame-ancestors 'none'; "

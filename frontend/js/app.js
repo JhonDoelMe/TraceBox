@@ -1609,7 +1609,7 @@
         const isSelf = u.id === state.user?.id;
         const initials = (u.full_name || u.username || "?").slice(0, 2).toUpperCase();
         const avatarHtml = u.avatar_url
-          ? `<img src="${escapeHtml(u.avatar_url)}" alt="" referrerpolicy="no-referrer" />`
+          ? `<img src="${escapeHtml(u.avatar_url)}" alt="" referrerpolicy="no-referrer" data-fallback="${escapeHtml(initials)}" onerror="this.replaceWith(document.createTextNode(this.dataset.fallback || '?'))" />`
           : escapeHtml(initials);
         const providerBadge = u.google_linked
           ? (u.auth_provider === "both" ? '<span class="badge badge-info">Google + Пароль</span>' : '<span class="badge badge-info">Google</span>')

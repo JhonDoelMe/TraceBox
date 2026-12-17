@@ -79,7 +79,7 @@ async def _serialize_user(db: AsyncSession, user: User) -> UserResponse:
         auth_provider=user.auth_provider or "local",
         google_linked=bool(user.google_sub),
         role=user.role,
-        all_projects_access=bool(getattr(user, "all_projects_access", True)),
+        all_projects_access=bool(getattr(user, "all_projects_access", False)),
         project_ids=project_ids,
         is_active=user.is_active,
         last_login_at=user.last_login_at,
@@ -234,7 +234,7 @@ async def register(
         auth_provider="local",
         password_hash=hash_password(body.password),
         role="user",  # Always standard user; promotion only by admin
-        all_projects_access=True,
+        all_projects_access=False,
         is_active=True,
         last_login_at=datetime.now(timezone.utc),
         last_login_ip=client_ip[:64],
@@ -493,7 +493,7 @@ async def google_oauth_callback(
                 auth_provider="google",
                 password_hash=hash_password(secrets.token_urlsafe(32)),
                 role="user",  # Always standard user; promotion only by admin
-                all_projects_access=True,
+                all_projects_access=False,
                 is_active=True,
             )
             db.add(user)
