@@ -393,7 +393,7 @@
     document.querySelectorAll(".js-admin-only").forEach((el) => {
       el.classList.toggle("hidden", !isAdmin);
     });
-    $("createProjectBox").classList.toggle("hidden", !isAdmin);
+    $("createProjectBox").classList.remove("hidden");
     $("adminUsersCard").classList.toggle("hidden", !isAdmin);
     $("btnDeleteIssue").classList.toggle("hidden", !isAdmin);
     $("bulkDeleteBtn").classList.toggle("hidden", !isAdmin);
