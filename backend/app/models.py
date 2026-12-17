@@ -72,6 +72,9 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(120), nullable=False)
     platform: Mapped[str] = mapped_column(String(32), nullable=False, default="other")
     retention_days: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
+    owner_id: Mapped[int | None] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
     api_keys: Mapped[list[ApiKey]] = relationship(

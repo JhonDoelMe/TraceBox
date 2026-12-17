@@ -799,7 +799,7 @@
         ["Створено", formatDateTime(prof.created_at)],
         ["Останній вхід", prof.last_login_at ? `${formatDateTime(prof.last_login_at)}${prof.last_login_ip ? ` (${prof.last_login_ip})` : ""}` : "—"],
         ["Проєкти / Ключі", `${prof.projects_count} / ${prof.active_keys_count} активн.`],
-        ["Відкриті Issues", String(prof.unresolved_issues_count)],
+        ["Відкриті помилки", String(prof.unresolved_issues_count)],
       ];
       $("profileSummaryGrid").innerHTML = acctRows
         .map(([k, v]) => `<div class="kv-item"><div class="kv-key">${escapeHtml(k)}</div><div class="mono">${escapeHtml(v)}</div></div>`)
@@ -953,16 +953,26 @@
     $("quickstartCode").textContent = snippets[state.quickstartLang] || snippets.python;
   }
 
+  function roleLabel(role) {
+    if (role === "admin") return "Адмін";
+    if (role === "member") return "Учасник";
+    return "Користувач";
+  }
+
+  function keyTypeLabel(keyType) {
+    return keyType === "browser" ? "Браузер" : "Сервер";
+  }
+
   async function loadProjectKeys(projectId) {
     const proj = state.projects.find((p) => p.id === projectId);
     $("keysPanelTitle").textContent = proj ? `API-ключі: ${proj.name}` : "API-ключі проєкту";
     $("newKeyBanner").classList.add("hidden");
 
-    const isAdmin = state.user?.role === "admin";
-    $("sendTestEventBtn").classList.toggle("hidden", !isAdmin);
+    const canManage = Boolean(proj?.can_manage || state.user?.role === "admin");
+    $("sendTestEventBtn").classList.toggle("hidden", !canManage);
 
-    if (!isAdmin) {
-      $("keysList").innerHTML = '<p class="muted">Керування ключами доступне лише адміністратору.</p>';
+    if (!canManage) {
+      $("keysList").innerHTML = '<p class="muted">Керування ключами доступне власнику проєкту або адміністратору.</p>';
       $("createKeyBox").classList.add("hidden");
       $("quickstartBox").classList.add("hidden");
       $("webhooksBox").classList.add("hidden");
@@ -1000,11 +1010,11 @@
           <div style="flex: 1; min-width: 0; width: 100%;">
             <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px;">
               <strong>${escapeHtml(k.label)}</strong>
-              <span class="badge">${escapeHtml(k.key_type)}</span>
+              <span class="badge">${escapeHtml(keyTypeLabel(k.key_type))}</span>
               ${k.is_active ? revealMeta : '<span class="badge badge-error">відкликано</span>'}
             </div>
-            <div class="muted mono">${escapeHtml(k.key_prefix)}•••••••• · ${k.rate_limit_rpm} rpm</div>
-            ${k.allowed_origins ? `<div class="muted">Origins: ${escapeHtml(k.allowed_origins)}</div>` : ""}
+            <div class="muted mono">${escapeHtml(k.key_prefix)}•••••••• · ${k.rate_limit_rpm} зап/хв</div>
+            ${k.allowed_origins ? `<div class="muted">Дозволені домени: ${escapeHtml(k.allowed_origins)}</div>` : ""}
             <div class="muted">Використано: ${k.last_used_at ? formatTimeAgo(k.last_used_at) : "ніколи"}</div>
             ${revealed ? `<div class="revealed-key-box">${escapeHtml(revealed)}</div>` : ""}
           </div>
@@ -1020,7 +1030,7 @@
             ${
               k.is_active
                 ? `<button type="button" class="btn btn-secondary btn-sm" data-rotate-key="${k.id}" title="Згенерувати новий ключ і відкрити доступ на ${revealHours} год">${icoRefresh} Оновити ключ</button>
-                   <button type="button" class="btn btn-ghost btn-sm" data-toggle-type="${k.id}" data-cur-type="${escapeHtml(k.key_type)}" title="Змінити тип server / browser">⇄ ${k.key_type === "server" ? "browser" : "server"}</button>
+                   <button type="button" class="btn btn-ghost btn-sm" data-toggle-type="${k.id}" data-cur-type="${escapeHtml(k.key_type)}" title="Змінити тип ключа">⇄ ${k.key_type === "server" ? "Браузер" : "Сервер"}</button>
                    <button type="button" class="btn btn-danger btn-sm" data-revoke-key="${k.id}">Відкликати</button>`
                 : `<button type="button" class="btn btn-ghost btn-sm" data-delete-key="${k.id}">Видалити</button>`
             }
@@ -1595,8 +1605,8 @@
       statsEl.innerHTML = [
         ["Усього", users.length],
         ["Адміни", admins],
-        ["Учасники (member)", members],
-        ["Користувачі (user)", regular],
+        ["Учасники", members],
+        ["Користувачі", regular],
         ["Через Google", googleCnt],
       ]
         .map(([lbl, val]) => `<div class="team-stat-chip"><span class="label">${escapeHtml(lbl)}</span><span class="val">${val}</span></div>`)
@@ -1635,7 +1645,7 @@
                 <div>
                   <strong>${escapeHtml(u.username)}</strong>
                   ${u.full_name ? `<span class="muted">(${escapeHtml(u.full_name)})</span>` : ""}
-                  <span class="badge ${roleBadgeClass}">${escapeHtml(u.role)}</span>
+                  <span class="badge ${roleBadgeClass}">${escapeHtml(roleLabel(u.role))}</span>
                   ${providerBadge}
                   ${u.is_active ? "" : '<span class="badge badge-error">заблоковано</span>'}
                   ${isSelf ? '<span class="badge badge-info">ви</span>' : ""}
@@ -1650,9 +1660,9 @@
                 ? ""
                 : `<div class="team-member-controls">
                      <select class="input-sm" data-user-role-select="${u.id}" aria-label="Роль користувача">
-                       <option value="user" ${u.role === "user" ? "selected" : ""}>user</option>
-                       <option value="member" ${u.role === "member" ? "selected" : ""}>member</option>
-                       <option value="admin" ${u.role === "admin" ? "selected" : ""}>admin</option>
+                       <option value="user" ${u.role === "user" ? "selected" : ""}>Користувач</option>
+                       <option value="member" ${u.role === "member" ? "selected" : ""}>Учасник</option>
+                       <option value="admin" ${u.role === "admin" ? "selected" : ""}>Адмін</option>
                      </select>
                      <button type="button" class="btn btn-secondary btn-sm" data-user-toggle="${u.id}" data-cur-active="${u.is_active ? "1" : "0"}">${u.is_active ? "Заблокувати" : "Розблокувати"}</button>
                      <button type="button" class="btn btn-ghost btn-sm" data-user-reset="${u.id}" data-uname="${escapeHtml(u.username)}">Пароль</button>

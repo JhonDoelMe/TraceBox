@@ -10,11 +10,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.deps import (
+    ensure_issue_write,
     ensure_project_access,
+    ensure_project_manage,
     get_accessible_project_ids,
     get_current_user,
-    require_admin,
-    require_member_or_admin,
 )
 from app.models import Event, Issue, IssueNote, Project, User
 from app.schemas import (
@@ -164,22 +164,36 @@ async def get_issues_stats(
 @router.post("/bulk", response_model=IssueBulkActionResponse)
 async def bulk_update_issues(
     body: IssueBulkActionRequest,
-    user: User = Depends(require_member_or_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> IssueBulkActionResponse:
     ids = list(dict.fromkeys(body.issue_ids))
-    allowed = await get_accessible_project_ids(db, user)
+    # Verify per-issue project permissions
+    issue_projects = (
+        await db.execute(select(Issue.id, Issue.project_id).where(Issue.id.in_(ids)))
+    ).all()
+    project_ids_in_batch = {pid for _, pid in issue_projects}
     if body.action == "delete":
-        if user.role != "admin":
+        for pid in project_ids_in_batch:
+            await ensure_project_manage(db, user, pid)
+        if not issue_projects and user.role != "admin":
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only admin can delete issues",
+                detail="Project owner or admin privileges required",
             )
-        res = await db.execute(delete(Issue).where(Issue.id.in_(ids)))
+        res = await db.execute(delete(Issue).where(Issue.id.in_([iid for iid, _ in issue_projects])))
         await db.commit()
         return IssueBulkActionResponse(affected=res.rowcount or 0, action=body.action)
 
+    for pid in project_ids_in_batch:
+        await ensure_issue_write(db, user, pid)
+    allowed = await get_accessible_project_ids(db, user)
     if allowed is not None and not allowed:
+        if user.role == "user":
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Member, project owner, or admin privileges required",
+            )
         return IssueBulkActionResponse(affected=0, action=body.action)
 
     status_map = {
@@ -447,7 +461,7 @@ async def delete_issue_note(
 async def update_issue_status(
     issue_id: int,
     body: IssueStatusUpdateRequest,
-    user: User = Depends(require_member_or_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> IssueListItem:
     row = (
@@ -460,7 +474,7 @@ async def update_issue_status(
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
     issue, project = row
-    await ensure_project_access(db, user, issue.project_id)
+    await ensure_issue_write(db, user, issue.project_id)
     issue.status = body.status
     if body.status == "resolved":
         issue.is_regression = False
@@ -481,11 +495,12 @@ async def update_issue_status(
 @router.delete("/{issue_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_issue(
     issue_id: int,
-    _admin: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
     issue = (await db.execute(select(Issue).where(Issue.id == issue_id))).scalar_one_or_none()
     if issue is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Issue not found")
+    await ensure_project_manage(db, user, issue.project_id)
     await db.delete(issue)
     await db.commit()

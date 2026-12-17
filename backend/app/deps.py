@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
-from app.models import ProjectMember, User
+from app.models import Project, ProjectMember, User
 from app.services.auth_security import is_token_revoked
 from app.services.security import (
     SESSION_COOKIE_NAME,
@@ -113,10 +113,13 @@ async def get_accessible_project_ids(db: AsyncSession, user: User) -> set[int] |
     """Return None if user has unrestricted access to all projects, else set of allowed project IDs."""
     if user.role == "admin" or getattr(user, "all_projects_access", False):
         return None
-    rows = (
+    member_rows = (
         await db.execute(select(ProjectMember.project_id).where(ProjectMember.user_id == user.id))
     ).scalars().all()
-    return set(rows)
+    owned_rows = (
+        await db.execute(select(Project.id).where(Project.owner_id == user.id))
+    ).scalars().all()
+    return set(member_rows) | set(owned_rows)
 
 
 async def ensure_project_access(db: AsyncSession, user: User, project_id: int) -> None:
@@ -126,3 +129,33 @@ async def ensure_project_access(db: AsyncSession, user: User, project_id: int) -
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Access to this project is restricted",
         )
+
+
+async def can_manage_project(db: AsyncSession, user: User, project_id: int) -> bool:
+    if user.role == "admin":
+        return True
+    owner_id = (
+        await db.execute(select(Project.owner_id).where(Project.id == project_id))
+    ).scalar_one_or_none()
+    return owner_id == user.id
+
+
+async def ensure_project_manage(db: AsyncSession, user: User, project_id: int) -> None:
+    if not await can_manage_project(db, user, project_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Project owner or admin privileges required",
+        )
+
+
+async def ensure_issue_write(db: AsyncSession, user: User, project_id: int) -> None:
+    """Allow issue triage/mutations for admins, project owners, or members with project access."""
+    await ensure_project_access(db, user, project_id)
+    if user.role in ("admin", "member"):
+        return
+    if await can_manage_project(db, user, project_id):
+        return
+    raise HTTPException(
+        status_code=status.HTTP_403_FORBIDDEN,
+        detail="Member, project owner, or admin privileges required",
+    )

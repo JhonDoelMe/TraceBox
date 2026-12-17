@@ -65,17 +65,19 @@ async def test_auth_login_me_change_password_and_user_roles(
     r_old = await client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {old_token}"})
     assert r_old.status_code == 401
 
-    # Member cannot create projects or users (403)
+    # Member can create own project (201) but cannot manage users (403)
     r_mem_login = await client.post(
         "/api/v1/auth/login",
         json={"username": "viewer1", "password": "ViewerPassword123"},
     )
     assert r_mem_login.status_code == 200
-    r_forbid = await client.post(
+    r_own_proj = await client.post(
         "/api/v1/projects",
-        json={"name": "Nope", "slug": "nope-proj", "platform": "python"},
+        json={"name": "Own Proj", "slug": "own-proj", "platform": "python"},
     )
-    assert r_forbid.status_code == 403
+    assert r_own_proj.status_code == 201
+    assert r_own_proj.json()["can_manage"] is True
+    assert (await client.get("/api/v1/users")).status_code == 403
 
 
 async def test_projects_keys_and_issues_end_to_end(

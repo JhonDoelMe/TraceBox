@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
-from app.deps import get_accessible_project_ids, get_current_user, require_admin
+from app.deps import ensure_project_manage, get_accessible_project_ids, get_current_user
 from app.models import ApiKey, Issue, Project, User
 from app.schemas import (
     ApiKeyCreatedResponse,
@@ -106,6 +106,7 @@ async def list_projects(
     for proj in projects:
         item = ProjectResponse.model_validate(proj)
         item.unresolved_count = unresolved_map.get(proj.id, 0)
+        item.can_manage = (user.role == "admin") or (proj.owner_id == user.id)
         result.append(item)
     return result
 
@@ -113,7 +114,7 @@ async def list_projects(
 @router.post("", response_model=ProjectResponse, status_code=status.HTTP_201_CREATED)
 async def create_project(
     body: ProjectCreateRequest,
-    _admin: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ProjectResponse:
     existing = (await db.execute(select(Project).where(Project.slug == body.slug))).scalar_one_or_none()
@@ -127,20 +128,24 @@ async def create_project(
         slug=body.slug,
         platform=body.platform.strip().lower() or "other",
         retention_days=body.retention_days,
+        owner_id=user.id,
     )
     db.add(project)
     await db.commit()
     await db.refresh(project)
-    return ProjectResponse.model_validate(project)
+    item = ProjectResponse.model_validate(project)
+    item.can_manage = True
+    return item
 
 
 @router.patch("/{project_id}", response_model=ProjectResponse)
 async def update_project(
     project_id: int,
     body: ProjectUpdateRequest,
-    _admin: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ProjectResponse:
+    await ensure_project_manage(db, user, project_id)
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
@@ -152,15 +157,18 @@ async def update_project(
         project.retention_days = body.retention_days
     await db.commit()
     await db.refresh(project)
-    return ProjectResponse.model_validate(project)
+    item = ProjectResponse.model_validate(project)
+    item.can_manage = True
+    return item
 
 
 @router.delete("/{project_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_project(
     project_id: int,
-    _admin: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    await ensure_project_manage(db, user, project_id)
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
@@ -171,9 +179,10 @@ async def delete_project(
 @router.get("/{project_id}/keys", response_model=list[ApiKeyResponse])
 async def list_project_keys(
     project_id: int,
-    _admin: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[ApiKeyResponse]:
+    await ensure_project_manage(db, user, project_id)
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
@@ -206,9 +215,10 @@ async def create_project_key(
     body: ApiKeyCreateRequest,
     request: Request,
     response: Response,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyCreatedResponse:
+    await ensure_project_manage(db, admin, project_id)
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
@@ -255,9 +265,10 @@ async def reveal_project_key(
     key_id: int,
     request: Request,
     response: Response,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyRevealResponse:
+    await ensure_project_manage(db, admin, project_id)
     api_key = (
         await db.execute(
             select(ApiKey).where(ApiKey.id == key_id, ApiKey.project_id == project_id)
@@ -309,10 +320,11 @@ async def update_project_key(
     project_id: int,
     key_id: int,
     body: ApiKeyUpdateRequest,
-    _admin: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyResponse:
     """Update key metadata (label, key_type, allowed_origins, rate_limit_rpm)."""
+    await ensure_project_manage(db, user, project_id)
     api_key = (
         await db.execute(
             select(ApiKey).where(ApiKey.id == key_id, ApiKey.project_id == project_id)
@@ -341,10 +353,11 @@ async def rotate_project_key(
     key_id: int,
     request: Request,
     response: Response,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyCreatedResponse:
     """Generate a new secret value in-place and open a fresh 48h reveal window."""
+    await ensure_project_manage(db, admin, project_id)
     api_key = (
         await db.execute(
             select(ApiKey).where(ApiKey.id == key_id, ApiKey.project_id == project_id)
@@ -383,10 +396,11 @@ async def rotate_project_key(
 async def lock_project_key_reveal(
     project_id: int,
     key_id: int,
-    _admin: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyResponse:
     """Immediately erase the encrypted key preview (key itself remains active for ingest)."""
+    await ensure_project_manage(db, user, project_id)
     api_key = (
         await db.execute(
             select(ApiKey).where(ApiKey.id == key_id, ApiKey.project_id == project_id)
@@ -406,9 +420,10 @@ async def revoke_project_key(
     project_id: int,
     key_id: int,
     request: Request,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ApiKeyResponse:
+    await ensure_project_manage(db, admin, project_id)
     api_key = (
         await db.execute(
             select(ApiKey).where(ApiKey.id == key_id, ApiKey.project_id == project_id)
@@ -439,9 +454,10 @@ async def revoke_project_key(
 async def delete_project_key(
     project_id: int,
     key_id: int,
-    _admin: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    await ensure_project_manage(db, user, project_id)
     api_key = (
         await db.execute(
             select(ApiKey).where(ApiKey.id == key_id, ApiKey.project_id == project_id)
@@ -460,10 +476,11 @@ async def delete_project_key(
 )
 async def send_project_test_event(
     project_id: int,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> IngestEventResponse:
     """Create a synthetic test exception event for verifying TraceBox workflow."""
+    await ensure_project_manage(db, admin, project_id)
     project = (await db.execute(select(Project).where(Project.id == project_id))).scalar_one_or_none()
     if project is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")

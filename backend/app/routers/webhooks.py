@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.database import get_db
-from app.deps import require_admin
+from app.deps import ensure_project_manage, get_current_user
 from app.models import Project, ProjectWebhook, User
 from app.schemas import (
     WebhookCreatedResponse,
@@ -58,9 +58,10 @@ def _serialize_webhook(hook: ProjectWebhook) -> WebhookResponse:
 @router.get("/{project_id}/webhooks", response_model=list[WebhookResponse])
 async def list_project_webhooks(
     project_id: int,
-    _admin: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[WebhookResponse]:
+    await ensure_project_manage(db, user, project_id)
     proj = (await db.execute(select(Project.id).where(Project.id == project_id))).scalar_one_or_none()
     if proj is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
@@ -83,9 +84,10 @@ async def create_project_webhook(
     project_id: int,
     body: WebhookCreateRequest,
     request: Request,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> WebhookCreatedResponse:
+    await ensure_project_manage(db, admin, project_id)
     proj = (await db.execute(select(Project.id).where(Project.id == project_id))).scalar_one_or_none()
     if proj is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Project not found")
@@ -128,9 +130,10 @@ async def update_project_webhook(
     project_id: int,
     webhook_id: int,
     body: WebhookUpdateRequest,
-    _admin: User = Depends(require_admin),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> WebhookResponse:
+    await ensure_project_manage(db, user, project_id)
     hook = (
         await db.execute(
             select(ProjectWebhook).where(
@@ -163,9 +166,10 @@ async def delete_project_webhook(
     project_id: int,
     webhook_id: int,
     request: Request,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    await ensure_project_manage(db, admin, project_id)
     hook = (
         await db.execute(
             select(ProjectWebhook).where(
@@ -196,9 +200,10 @@ async def delete_project_webhook(
 async def test_project_webhook(
     project_id: int,
     webhook_id: int,
-    admin: User = Depends(require_admin),
+    admin: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> WebhookTestResponse:
+    await ensure_project_manage(db, admin, project_id)
     hook = (
         await db.execute(
             select(ProjectWebhook).where(

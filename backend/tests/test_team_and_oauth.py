@@ -71,6 +71,22 @@ async def test_manual_registration_role_user_and_rbac(client: httpx.AsyncClient,
     assert (await client.post("/api/v1/issues/bulk", json={"issue_ids": [e1["issue_id"]], "action": "resolve"})).status_code == 403
     assert (await client.get("/api/v1/users")).status_code == 403
 
+    # Self-service workspace: user creates own project, manages keys, ingests & resolves own issues
+    own_p_res = await client.post("/api/v1/projects", json={"name": "My Personal App", "slug": "my-personal-app"})
+    assert own_p_res.status_code == 201, own_p_res.text
+    own_p = own_p_res.json()
+    assert own_p["owner_id"] == new_uid
+    assert own_p["can_manage"] is True
+    own_key_res = await client.post(f"/api/v1/projects/{own_p['id']}/keys", json={"label": "own-key"})
+    assert own_key_res.status_code == 201, own_key_res.text
+    own_key = own_key_res.json()["raw_key"]
+    own_ev = (await client.post("/api/v1/ingest", json={"message": "Own app bug"}, headers={"X-API-Key": own_key})).json()
+    assert (await client.patch(f"/api/v1/issues/{own_ev['issue_id']}", json={"status": "resolved"})).status_code == 200
+    assert (await client.delete(f"/api/v1/issues/{own_ev['issue_id']}")).status_code == 204
+    # Still cannot manage or view admin's Alpha/Beta projects
+    assert (await client.get(f"/api/v1/projects/{p1['id']}/keys")).status_code == 403
+    assert (await client.delete(f"/api/v1/projects/{own_p['id']}")).status_code == 204
+
     # Can log in by email as well
     await client.post("/api/v1/auth/logout")
     login_email = await client.post(

@@ -26,7 +26,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/app.css?v=0.9.0-hf2" />
+  <link rel="stylesheet" href="/static/css/app.css?v=0.9.0-hf3" />
 </head>
 <body>
   <!-- PWA Install Top Banner (full-width header banner with "Пізніше") -->
@@ -264,7 +264,7 @@
         <!-- KPI Overview -->
         <div class="kpi-grid" id="kpiGrid">
           <div class="kpi-card">
-            <div class="kpi-label">Відкриті Issues</div>
+            <div class="kpi-label">Відкриті помилки</div>
             <div class="kpi-value kpi-danger" id="kpiUnresolved">—</div>
           </div>
           <div class="kpi-card">
@@ -514,8 +514,8 @@
       <section id="tabSettings" class="tab-panel hidden">
         <div class="card" style="margin-bottom: 14px; padding: 12px 16px;">
           <div class="status-pills" id="settingsSubTabs">
-            <button type="button" class="pill active" data-subtab="branding">Брендинг і Legal</button>
-            <button type="button" class="pill" data-subtab="security">Безпека і OAuth</button>
+            <button type="button" class="pill active" data-subtab="branding">Брендинг і правова інфо</button>
+            <button type="button" class="pill" data-subtab="security">Безпека і вхід</button>
             <button type="button" class="pill" data-subtab="notifications">Сповіщення</button>
             <button type="button" class="pill" data-subtab="storage">Сховище і Бекапи</button>
             <button type="button" class="pill" data-subtab="users">Команда</button>
@@ -856,7 +856,7 @@
             <span class="version-chip js-app-version">v0.9.0</span>
           </span>
           <span class="footer-dot">•</span>
-          <span class="status-metric muted">Self-Hosted Error Tracker</span>
+          <span class="status-metric muted">Трекер помилок</span>
         </div>
         <div class="footer-links js-legal-links">
           <a href="/license" target="_blank" rel="noopener">Ліцензія MIT</a>
@@ -871,6 +871,6 @@
   </div>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/app.js?v=0.9.0-hf2"></script>
+  <script src="/static/js/app.js?v=0.9.0-hf3"></script>
 </body>
 </html>

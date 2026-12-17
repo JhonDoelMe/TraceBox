@@ -214,6 +214,8 @@ class ProjectResponse(BaseModel):
     name: str
     platform: str
     retention_days: int
+    owner_id: int | None = None
+    can_manage: bool = False
     created_at: datetime
     unresolved_count: int = 0
 
