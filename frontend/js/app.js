@@ -148,19 +148,19 @@
     });
 
     const repoLink = repo
-      ? `<span class="footer-dot">•</span><a href="${escapeHtml(repo)}" target="_blank" rel="noopener">🐙 Репозиторій</a>`
+      ? `<span class="footer-dot">•</span><a href="${escapeHtml(repo)}" target="_blank" rel="noopener">Репозиторій</a>`
       : "";
     document.querySelectorAll(".js-legal-links").forEach((el) => {
       el.innerHTML = `
-        <a href="/downloads">📦 Плагіни</a>
+        <a href="/downloads">Плагіни</a>
         <span class="footer-dot">•</span>
-        <a href="/guides">📘 Інструкції</a>
+        <a href="/guides">Інструкції</a>
         <span class="footer-dot">•</span>
-        <a href="/license" target="_blank" rel="noopener">📜 Ліцензія MIT</a>
+        <a href="/license" target="_blank" rel="noopener">Ліцензія MIT</a>
         <span class="footer-dot">•</span>
-        <a href="/privacy" target="_blank" rel="noopener">🔒 Конфіденційність</a>
+        <a href="/privacy" target="_blank" rel="noopener">Конфіденційність</a>
         <span class="footer-dot">•</span>
-        <a href="/terms" target="_blank" rel="noopener">📄 Умови використання</a>
+        <a href="/terms" target="_blank" rel="noopener">Умови використання</a>
         ${repoLink}
       `;
     });
@@ -523,10 +523,10 @@
       const active = Boolean(sub);
       btns.forEach((b) => {
         b.disabled = false;
-        b.textContent = active ? "🔕 Вимкнути Push" : "📲 Увімкнути Push";
+        b.textContent = active ? "Вимкнути Push" : "Увімкнути Push";
       });
       if (statusEl) {
-        statusEl.textContent = active ? "✅ Підписано на цьому пристрої" : "Вимкнено на цьому пристрої";
+        statusEl.textContent = active ? "Підписано на цьому пристрої" : "Вимкнено на цьому пристрої";
       }
     } catch (_) {}
   }
@@ -890,10 +890,14 @@
     container.innerHTML = keys
       .map((k) => {
         const revealed = state.revealedKeys.get(k.id);
+        const icoLock = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+        const icoRefresh = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>';
+        const icoEye = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>';
+        const icoCopy = '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
         const revealMeta = k.can_reveal
-          ? `<span class="badge badge-info">⏱ ще ${escapeHtml(formatRemaining(k.reveal_remaining_seconds))}</span>`
+          ? `<span class="badge badge-info">ще ${escapeHtml(formatRemaining(k.reveal_remaining_seconds))}</span>`
           : k.is_active
-          ? `<span class="badge" title="Ключ створено до появи 48-годинного вікна або термін вичерпано. Натисніть 'Оновити ключ', щоб згенерувати новий із доступом на ${revealHours} год.">🔒 прев'ю недоступне</span>`
+          ? `<span class="badge" title="Ключ створено до появи 48-годинного вікна або термін вичерпано. Натисніть 'Оновити ключ', щоб згенерувати новий із доступом на ${revealHours} год.">${icoLock} прев'ю недоступне</span>`
           : "";
 
         return `
@@ -912,15 +916,15 @@
           <div class="key-actions">
             ${
               k.can_reveal
-                ? `<button type="button" class="btn btn-secondary btn-sm" data-reveal-key="${k.id}">${revealed ? "Сховати" : "👁 Показати"}</button>
-                   <button type="button" class="btn btn-secondary btn-sm" data-copy-key="${k.id}">📋 Ключ</button>
-                   <button type="button" class="btn btn-secondary btn-sm" data-copy-dsn="${k.id}" title="Скопіювати Sentry DSN для офіційного sentry-sdk">📋 Sentry DSN</button>
-                   <button type="button" class="btn btn-ghost btn-sm" data-lock-key="${k.id}" title="Знищити прев'ю назавжди (ключ залишиться активним)">🔒</button>`
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-reveal-key="${k.id}">${revealed ? "Сховати" : `${icoEye} Показати`}</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-copy-key="${k.id}">${icoCopy} Ключ</button>
+                   <button type="button" class="btn btn-secondary btn-sm" data-copy-dsn="${k.id}" title="Скопіювати Sentry DSN для офіційного sentry-sdk">${icoCopy} Sentry DSN</button>
+                   <button type="button" class="btn btn-ghost btn-sm" data-lock-key="${k.id}" title="Знищити прев'ю назавжди (ключ залишиться активним)" aria-label="Знищити прев'ю">${icoLock}</button>`
                 : ""
             }
             ${
               k.is_active
-                ? `<button type="button" class="btn btn-secondary btn-sm" data-rotate-key="${k.id}" title="Згенерувати новий ключ і відкрити доступ на ${revealHours} год">🔄 Оновити ключ</button>
+                ? `<button type="button" class="btn btn-secondary btn-sm" data-rotate-key="${k.id}" title="Згенерувати новий ключ і відкрити доступ на ${revealHours} год">${icoRefresh} Оновити ключ</button>
                    <button type="button" class="btn btn-ghost btn-sm" data-toggle-type="${k.id}" data-cur-type="${escapeHtml(k.key_type)}" title="Змінити тип server / browser">⇄ ${k.key_type === "server" ? "browser" : "server"}</button>
                    <button type="button" class="btn btn-danger btn-sm" data-revoke-key="${k.id}">Відкликати</button>`
                 : `<button type="button" class="btn btn-ghost btn-sm" data-delete-key="${k.id}">Видалити</button>`
@@ -1062,7 +1066,7 @@
             <div class="muted">Події: ${escapeHtml(h.events.join(", "))}${h.last_triggered_at ? ` · ${formatTimeAgo(h.last_triggered_at)}` : ""}</div>
           </div>
           <div class="key-actions">
-            <button type="button" class="btn btn-secondary btn-sm" data-wh-test="${h.id}">🧪 Тест</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-wh-test="${h.id}">Тест</button>
             <button type="button" class="btn btn-ghost btn-sm" data-wh-toggle="${h.id}" data-wh-active="${h.is_active ? "1" : "0"}">${h.is_active ? "Вимкнути" : "Увімкнути"}</button>
             <button type="button" class="btn btn-danger btn-sm" data-wh-del="${h.id}">Видалити</button>
           </div>
@@ -1372,7 +1376,7 @@
       contextBlocks.push(
         `<div class="card-header" style="margin-bottom:8px;">
            <h3 style="margin:0;">HTTP Request</h3>
-           ${curlCmd ? '<button type="button" id="copyCurlBtn" class="btn btn-ghost btn-sm">📋 Copy as cURL</button>' : ""}
+           ${curlCmd ? '<button type="button" id="copyCurlBtn" class="btn btn-ghost btn-sm">Copy as cURL</button>' : ""}
          </div>
          <pre class="json-block">${escapeHtml(JSON.stringify(ev.request, null, 2))}</pre>`
       );
@@ -1504,7 +1508,7 @@
               : `<div class="key-actions">
                    <button type="button" class="btn btn-secondary btn-sm" data-user-role="${u.id}" data-cur-role="${escapeHtml(u.role)}">⇄ ${u.role === "admin" ? "member" : "admin"}</button>
                    <button type="button" class="btn btn-secondary btn-sm" data-user-toggle="${u.id}" data-cur-active="${u.is_active ? "1" : "0"}">${u.is_active ? "Заблокувати" : "Розблокувати"}</button>
-                   <button type="button" class="btn btn-ghost btn-sm" data-user-reset="${u.id}" data-uname="${escapeHtml(u.username)}">🔑 Пароль</button>
+                   <button type="button" class="btn btn-ghost btn-sm" data-user-reset="${u.id}" data-uname="${escapeHtml(u.username)}">Пароль</button>
                    <button type="button" class="btn btn-danger btn-sm" data-user-del="${u.id}" data-uname="${escapeHtml(u.username)}">Видалити</button>
                  </div>`
           }
@@ -1815,7 +1819,7 @@
         banner.innerHTML = `
           <strong>Ключ створено (доступний для перегляду й копіювання протягом ${hours} год):</strong>
           <code class="secret-code">${escapeHtml(created.raw_key)}</code>
-          <button type="button" id="copyRawKeyBtn" class="btn btn-primary btn-sm">📋 Скопіювати ключ</button>
+          <button type="button" id="copyRawKeyBtn" class="btn btn-primary btn-sm">Скопіювати ключ</button>
         `;
         banner.classList.remove("hidden");
         $("copyRawKeyBtn").addEventListener("click", () => copyText(created.raw_key, "API-ключ скопійовано"));
@@ -1875,7 +1879,7 @@
         banner.innerHTML = `
           <strong>Webhook створено! Секрет підпису (X-TraceBox-Signature, збережіть зараз):</strong>
           <code class="secret-code">${escapeHtml(created.signing_secret)}</code>
-          <button type="button" id="copyWhSecretBtn" class="btn btn-primary btn-sm">📋 Скопіювати секрет</button>
+          <button type="button" id="copyWhSecretBtn" class="btn btn-primary btn-sm">Скопіювати секрет</button>
         `;
         banner.classList.remove("hidden");
         $("copyWhSecretBtn").addEventListener("click", () => copyText(created.signing_secret, "Секрет підпису скопійовано"));
@@ -1979,6 +1983,8 @@
         const willOpen = panel.classList.contains("hidden");
         panel.classList.toggle("hidden");
         if (willOpen) {
+          const hdrRect = document.querySelector(".app-header")?.getBoundingClientRect();
+          panel.style.top = hdrRect ? `${Math.round(hdrRect.bottom + 8)}px` : "";
           loadNotifications(true);
           refreshPushUi();
         }

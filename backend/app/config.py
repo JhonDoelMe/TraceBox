@@ -25,7 +25,7 @@ class Settings(BaseSettings):
     )
 
     app_name: str = "TraceBox"
-    app_version: str = "0.8.3"
+    app_version: str = "0.8.4"
     app_env: str = "development"
     app_host: str = "127.0.0.1"
     app_port: int = 8095

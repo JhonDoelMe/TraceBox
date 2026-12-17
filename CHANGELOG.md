@@ -5,6 +5,20 @@
 
 ---
 
+## [0.8.4] - 2026-12-17
+
+### UI/UX & Light/Dark Theme Polish
+- **Сувора ізоляція тем (`frontend/css/app.css`):**
+  - Додано `color-scheme: dark` на `:root, :root[data-theme="dark"]` і `color-scheme: light` на `:root[data-theme="light"]`, що виправляє чорні нативні чекбокси, темні скролбари та нативні поля у світлій темі.
+  - Виправлено контрастність світлої теми (WCAG AA/AAA): білий текст на `.btn-primary`, `.btn-pwa-install`, `.btn-success`, читабельні light-оверрайди для `.btn-danger`, `.badge-warning`, `.badge-error`, `.badge-info`, `.badge-resolved`, `.badge-regression`, `.alert-error` та KPI-індикаторів.
+  - Покращено візуальну ієрархію сегментованого перемикача `.status-pills` / `.pill.active` у світлій темі та пом'якшено тіні `.notif-panel`, `.toast`, `.mobile-drawer`.
+- **Шапка, іконографіка та мобільна адаптивність (`frontend/css/app.css`, `index.html`, `js/app.js`):**
+  - Уніфіковано висоту елементів шапки (`.user-pill` `36px`, `border-radius: 8px`) та додано проміжний брейкпоінт `@media (max-width: 1100px)` для ноутбуків.
+  - Замінено залишкові OS-емодзі у картках API-ключів, вебхуків, футері та діях на уніфіковані SVG-іконки `.ui-icon`.
+  - Додано динамічний відступ `#notifPanel` нижче `.app-header` при відкритому PWA-банері.
+
+---
+
 ## [0.8.3] - 2026-12-16
 
 ### Reliability & SDK Integration
