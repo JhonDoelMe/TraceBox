@@ -1210,3 +1210,86 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); ou
   border-color: var(--accent);
   background: rgba(56, 189, 248, 0.12);
 }
+
+/* AI Report Modal */
+.ai-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(15, 23, 42, 0.65);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.ai-modal {
+  width: min(860px, 100%);
+  max-height: min(86vh, 780px);
+  background: var(--surface, #161b22);
+  border: 1px solid var(--border, rgba(148, 163, 184, 0.2));
+  border-radius: 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ai-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+}
+
+.ai-modal-header h2 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.ai-modal-meta {
+  margin-top: 4px;
+  font-size: 0.82rem;
+}
+
+.ai-modal-controls {
+  padding: 10px 18px;
+  border-bottom: 1px solid var(--border, rgba(148, 163, 184, 0.12));
+  font-size: 0.86rem;
+}
+
+.ai-modal-textarea {
+  flex: 1;
+  min-height: 280px;
+  width: 100%;
+  border: 0;
+  border-radius: 0;
+  padding: 14px 18px;
+  background: var(--bg, #0d1117);
+  color: var(--text, #e6edf3);
+  font-size: 0.82rem;
+  line-height: 1.5;
+  resize: none;
+  outline: none;
+}
+
+.ai-modal-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border, rgba(148, 163, 184, 0.16));
+}
+
+.ai-modal-footer .btn-ghost {
+  margin-left: auto;
+}
+
+.bulk-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

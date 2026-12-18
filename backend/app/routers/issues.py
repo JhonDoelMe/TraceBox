@@ -21,6 +21,8 @@ from app.schemas import (
     EventDetail,
     EventListItem,
     EventListResponse,
+    IssueAiReportRequest,
+    IssueAiReportResponse,
     IssueBulkActionRequest,
     IssueBulkActionResponse,
     IssueDetailResponse,
@@ -32,6 +34,7 @@ from app.schemas import (
     IssueStatusUpdateRequest,
     SparklineBucket,
 )
+from app.services.ai_report import build_bulk_ai_report
 
 router = APIRouter(prefix="/api/v1/issues", tags=["issues"])
 
@@ -211,6 +214,36 @@ async def bulk_update_issues(
     res = await db.execute(stmt.values(**values))
     await db.commit()
     return IssueBulkActionResponse(affected=res.rowcount or 0, action=body.action)
+
+
+@router.post("/ai-report", response_model=IssueAiReportResponse)
+async def generate_bulk_ai_report(
+    body: IssueAiReportRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> IssueAiReportResponse:
+    ids = list(dict.fromkeys(body.issue_ids))
+    allowed = await get_accessible_project_ids(db, user)
+    stmt = select(Issue).where(Issue.id.in_(ids)).order_by(Issue.last_seen.desc())
+    if allowed is not None:
+        if not allowed:
+            return IssueAiReportResponse(**(await build_bulk_ai_report(db, [], {})))
+        stmt = stmt.where(Issue.project_id.in_(allowed))
+    issues = (await db.execute(stmt)).scalars().all()
+    proj_ids = list({i.project_id for i in issues})
+    projects_by_id: dict[int, Project] = {}
+    if proj_ids:
+        proj_rows = (await db.execute(select(Project).where(Project.id.in_(proj_ids)))).scalars().all()
+        projects_by_id = {p.id: p for p in proj_rows}
+    report = await build_bulk_ai_report(
+        db,
+        list(issues),
+        projects_by_id,
+        group_similar=body.group_similar,
+        include_breadcrumbs=body.include_breadcrumbs,
+        include_notes=body.include_notes,
+    )
+    return IssueAiReportResponse(**report)
 
 
 @router.get("", response_model=IssueListResponse)

@@ -1301,12 +1301,75 @@
   /* Issues List & Bulk Actions */
   function updateBulkBar() {
     const count = state.selectedIssueIds.size;
-    $("bulkBar").classList.toggle("hidden", count === 0);
-    $("bulkSelectedLabel").textContent = `Вибрано: ${count}`;
+    const hasItems = state.issuesItems.length > 0;
+    $("bulkBar").classList.toggle("hidden", !hasItems);
+    $("bulkSelectedLabel").textContent = count > 0 ? `Вибрано: ${count} з ${state.issuesItems.length}` : "Вибрати все";
     const allCb = $("bulkSelectAll");
     if (allCb) {
-      allCb.checked = state.issuesItems.length > 0 && count === state.issuesItems.length;
+      allCb.checked = hasItems && count === state.issuesItems.length;
+      allCb.indeterminate = count > 0 && count < state.issuesItems.length;
     }
+    const aiBtn = $("bulkAiReportBtn");
+    if (aiBtn) aiBtn.disabled = count === 0;
+    document.querySelectorAll("#bulkBar [data-bulk]").forEach((btn) => {
+      btn.disabled = count === 0;
+    });
+  }
+
+  let aiReportContext = null;
+  let aiReportLastData = null;
+
+  function closeAiReportModal() {
+    $("aiReportModal")?.classList.add("hidden");
+  }
+
+  async function fetchAndRenderAiReport() {
+    if (!aiReportContext) return;
+    const groupSimilar = Boolean($("aiReportGroupToggle")?.checked);
+    const metaEl = $("aiReportMeta");
+    const ta = $("aiReportTextarea");
+    const copyBtn = $("copyBulkAiReportBtn");
+    const dlBtn = $("downloadBulkAiReportBtn");
+    if (metaEl) metaEl.textContent = "Формування звіту...";
+    if (ta) ta.value = "";
+    if (copyBtn) copyBtn.disabled = true;
+    if (dlBtn) dlBtn.disabled = true;
+
+    try {
+      let data;
+      if (aiReportContext.mode === "bulk") {
+        data = await api("/api/v1/issues/ai-report", {
+          method: "POST",
+          body: JSON.stringify({
+            issue_ids: aiReportContext.issueIds,
+            group_similar: groupSimilar,
+            include_breadcrumbs: true,
+            include_notes: true,
+          }),
+        });
+      } else {
+        const qs = buildReportQueryString();
+        data = await api(`/api/v1/reports/ai-markdown?${qs}&group_similar=${groupSimilar ? "true" : "false"}`);
+      }
+      aiReportLastData = data;
+      if (ta) ta.value = data.markdown || "";
+      const clusterPart = data.clusters_count < data.issues_count ? ` · Груп: ${data.clusters_count}` : "";
+      if (metaEl) {
+        metaEl.textContent = `Помилок: ${data.issues_count}${clusterPart} · Подій: ${data.total_events} · ${data.char_count} симв. (~${data.approx_tokens} токенів)`;
+      }
+      if (copyBtn) copyBtn.disabled = !data.markdown;
+      if (dlBtn) dlBtn.disabled = !data.markdown;
+    } catch (err) {
+      if (metaEl) metaEl.textContent = `Помилка: ${err.message || "не вдалося сформувати звіт"}`;
+      showToast(err.message || "Помилка формування звіту для ШІ");
+    }
+  }
+
+  async function openAiReportModal(ctx) {
+    aiReportContext = ctx;
+    aiReportLastData = null;
+    $("aiReportModal")?.classList.remove("hidden");
+    await fetchAndRenderAiReport();
   }
 
   async function loadIssues() {
@@ -2437,13 +2500,57 @@
       }
     }
 
+    if ($("bulkAiReportBtn")) {
+      $("bulkAiReportBtn").addEventListener("click", () => {
+        const ids = Array.from(state.selectedIssueIds);
+        if (!ids.length) return;
+        openAiReportModal({ mode: "bulk", issueIds: ids });
+      });
+    }
+
+    if ($("openReportAiBtn")) {
+      $("openReportAiBtn").addEventListener("click", () => {
+        openAiReportModal({ mode: "report" });
+      });
+    }
+
+    $("closeAiReportModalBtn")?.addEventListener("click", closeAiReportModal);
+    $("closeAiReportModalFooterBtn")?.addEventListener("click", closeAiReportModal);
+    $("aiReportModal")?.addEventListener("click", (e) => {
+      if (e.target === $("aiReportModal")) closeAiReportModal();
+    });
+    $("aiReportGroupToggle")?.addEventListener("change", () => {
+      fetchAndRenderAiReport();
+    });
+    $("copyBulkAiReportBtn")?.addEventListener("click", () => {
+      if (!aiReportLastData?.markdown) return;
+      copyText(aiReportLastData.markdown, "Звіт для ШІ скопійовано в буфер");
+    });
+    $("downloadBulkAiReportBtn")?.addEventListener("click", () => {
+      if (!aiReportLastData?.markdown) return;
+      const blob = new Blob([aiReportLastData.markdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = aiReportLastData.filename || "tracebox-ai-report.md";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast("Markdown-звіт завантажено");
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && $("aiReportModal") && !$("aiReportModal").classList.contains("hidden")) {
+        closeAiReportModal();
+      }
+    });
+
     if ($("downloadReportPdfBtn")) {
       $("downloadReportPdfBtn").addEventListener("click", () => {
         const qs = buildReportQueryString();
         downloadAuthenticatedFile(`/api/v1/reports/export-pdf?${qs}`, "tracebox-report.pdf");
       });
     }
-    window.addEventListener("hashchange", handleIssueHashDeepLink);
 
     $("runMaintenanceBtn").addEventListener("click", async () => {
       try {

@@ -26,7 +26,7 @@
       } catch (_) {}
     })();
   </script>
-  <link rel="stylesheet" href="/static/css/app.css?v=0.9.0-hf5" />
+  <link rel="stylesheet" href="/static/css/app.css?v=0.9.0-hf7" />
 </head>
 <body>
   <!-- PWA Install Top Banner (full-width header banner with "Пізніше") -->
@@ -316,13 +316,14 @@
         <div id="bulkBar" class="bulk-bar hidden">
           <label class="checkbox-row">
             <input type="checkbox" id="bulkSelectAll" />
-            <span id="bulkSelectedLabel">Вибрано: 0</span>
+            <span id="bulkSelectedLabel">Вибрати все</span>
           </label>
           <div class="bulk-actions">
-            <button type="button" class="btn btn-success btn-sm" data-bulk="resolve"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Вирішити</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="ignore">Ігнорувати</button>
-            <button type="button" class="btn btn-secondary btn-sm" data-bulk="reopen">Перевідкрити</button>
-            <button type="button" id="bulkDeleteBtn" class="btn btn-danger btn-sm hidden" data-bulk="delete">Видалити</button>
+            <button type="button" id="bulkAiReportBtn" class="btn btn-primary btn-sm" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h6"/></svg> Звіт для ШІ</button>
+            <button type="button" class="btn btn-success btn-sm" data-bulk="resolve" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Вирішити</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="ignore" disabled>Ігнорувати</button>
+            <button type="button" class="btn btn-secondary btn-sm" data-bulk="reopen" disabled>Перевідкрити</button>
+            <button type="button" id="bulkDeleteBtn" class="btn btn-danger btn-sm hidden" data-bulk="delete" disabled>Видалити</button>
           </div>
         </div>
 
@@ -335,7 +336,7 @@
         <div class="detail-top-bar">
           <button id="backToIssuesBtn" class="btn btn-ghost btn-sm" type="button">← Назад до списку</button>
           <div class="detail-actions">
-            <button id="copyAiReportBtn" class="btn btn-secondary btn-sm" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg> Звіт для AI</button>
+            <button id="copyAiReportBtn" class="btn btn-secondary btn-sm" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg> Звіт для ШІ</button>
             <button id="btnResolveIssue" class="btn btn-success btn-sm" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg> Вирішити</button>
             <button id="btnResolveInRelease" class="btn btn-secondary btn-sm" type="button" title="Закрити до релізу: старі версії не викличуть фальшиву регресію"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12.586 2.586A2 2 0 0 0 11.172 2H4a2 2 0 0 0-2 2v7.172a2 2 0 0 0 .586 1.414l8.704 8.704a2.426 2.426 0 0 0 3.42 0l6.58-6.58a2.426 2.426 0 0 0 0-3.42z"/><circle cx="7.5" cy="7.5" r=".5" fill="currentColor"/></svg> До релізу</button>
             <button id="btnIgnoreIssue" class="btn btn-secondary btn-sm" type="button">Ігнорувати</button>
@@ -457,9 +458,12 @@
       <!-- PDF Reports View (Exclusively PDF) -->
       <section id="tabReports" class="tab-panel hidden">
         <div class="card" style="margin-bottom: 14px;">
-          <div class="card-header">
-            <h2>Звіти по помилках (PDF)</h2>
-            <button id="downloadReportPdfBtn" class="btn btn-primary btn-sm" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Завантажити PDF-звіт</button>
+          <div class="card-header" style="flex-wrap:wrap;gap:8px;">
+            <h2>Звіти по помилках</h2>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <button id="openReportAiBtn" class="btn btn-secondary btn-sm" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6"/><path d="M9 16h6"/></svg> Звіт для ШІ (.md)</button>
+              <button id="downloadReportPdfBtn" class="btn btn-primary btn-sm" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Завантажити PDF-звіт</button>
+            </div>
           </div>
           <p class="muted" style="margin-bottom: 12px;">Оберіть проєкт, період і фільтри — перегляньте зведення на екрані або завантажте готовий структурований A4 PDF-звіт.</p>
           <div class="toolbar" style="margin-bottom: 0;">
@@ -496,7 +500,7 @@
         </div>
 
         <div class="kpi-grid" id="reportKpiGrid">
-          <div class="kpi-card"><div class="kpi-label">Всього Issues</div><div class="kpi-value" id="repKpiTotal">—</div></div>
+          <div class="kpi-card"><div class="kpi-label">Усього помилок</div><div class="kpi-value" id="repKpiTotal">—</div></div>
           <div class="kpi-card"><div class="kpi-label">Відкриті</div><div class="kpi-value kpi-danger" id="repKpiUnresolved">—</div></div>
           <div class="kpi-card"><div class="kpi-label">Вирішені</div><div class="kpi-value" id="repKpiResolved">—</div></div>
           <div class="kpi-card"><div class="kpi-label">Регресії</div><div class="kpi-value kpi-warn" id="repKpiRegressions">—</div></div>
@@ -505,7 +509,7 @@
 
         <div class="card" style="margin-top: 14px;">
           <div class="card-header">
-            <h2 id="repPreviewTitle">Попередній перегляд Issues у звіті</h2>
+            <h2 id="repPreviewTitle">Попередній перегляд помилок у звіті</h2>
           </div>
           <div id="repBreakdowns" class="muted" style="margin-bottom: 12px;"></div>
           <div id="repIssuesPreview" class="stack-sm">
@@ -874,7 +878,34 @@
     </footer>
   </div>
 
+  <!-- AI Report Modal -->
+  <div id="aiReportModal" class="ai-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aiReportModalTitle">
+    <div class="ai-modal">
+      <div class="ai-modal-header">
+        <div>
+          <h2 id="aiReportModalTitle">Звіт для ШІ (Markdown)</h2>
+          <div id="aiReportMeta" class="ai-modal-meta muted">Формування звіту...</div>
+        </div>
+        <button type="button" id="closeAiReportModalBtn" class="icon-btn" aria-label="Закрити">
+          <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="ai-modal-controls">
+        <label class="checkbox-row">
+          <input type="checkbox" id="aiReportGroupToggle" checked />
+          <span>Згортати схожі помилки в кластери (економить токени)</span>
+        </label>
+      </div>
+      <textarea id="aiReportTextarea" class="ai-modal-textarea mono" readonly spellcheck="false"></textarea>
+      <div class="ai-modal-footer">
+        <button type="button" id="copyBulkAiReportBtn" class="btn btn-primary btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg> Копіювати в буфер</button>
+        <button type="button" id="downloadBulkAiReportBtn" class="btn btn-secondary btn-sm"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg> Завантажити .md</button>
+        <button type="button" id="closeAiReportModalFooterBtn" class="btn btn-ghost btn-sm">Закрити</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast hidden"></div>
-  <script src="/static/js/app.js?v=0.9.0-hf6"></script>
+  <script src="/static/js/app.js?v=0.9.0-hf7"></script>
 </body>
 </html>

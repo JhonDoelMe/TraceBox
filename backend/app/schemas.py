@@ -362,6 +362,23 @@ class IssueBulkActionResponse(BaseModel):
     action: str
 
 
+class IssueAiReportRequest(BaseModel):
+    issue_ids: list[int] = Field(..., min_length=1, max_length=100)
+    group_similar: bool = True
+    include_breadcrumbs: bool = True
+    include_notes: bool = True
+
+
+class IssueAiReportResponse(BaseModel):
+    markdown: str
+    issues_count: int
+    clusters_count: int
+    total_events: int
+    char_count: int
+    approx_tokens: int
+    filename: str
+
+
 class IssueNoteCreateRequest(BaseModel):
     body: str = Field(..., min_length=1, max_length=4000)
 
