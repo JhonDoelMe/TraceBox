@@ -17,7 +17,7 @@ declare(strict_types=1);
 
 final class TraceBox
 {
-    private const SDK_USER_AGENT = 'tracebox-php/0.8.2';
+    private const SDK_USER_AGENT = 'tracebox-php/0.9.1';
     private const REDACTED = '[REDACTED]';
     private const SENSITIVE_KEYS = [
         'password', 'passwd', 'pwd', 'secret', 'token', 'authorization',

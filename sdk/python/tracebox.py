@@ -37,7 +37,7 @@ from typing import Any, Iterator
 
 logger = logging.getLogger("tracebox.sdk")
 
-_SDK_USER_AGENT = "tracebox-python/0.9.0"
+_SDK_USER_AGENT = "tracebox-python/0.9.1"
 _REDACTED = "[REDACTED]"
 _MAX_PAYLOAD_BYTES = 240_000  # Stay safely under TraceBox default 256 KB limit
 _MAX_EARLY_BUFFER = 50

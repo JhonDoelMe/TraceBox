@@ -1,9 +1,29 @@
-FROM python:3.12-slim
+# -----------------------------------------------------------------------------
+# Stage 1: Build stage (isolated virtualenv for dependencies)
+# -----------------------------------------------------------------------------
+FROM python:3.12-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
+
+WORKDIR /build
+
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+
+COPY backend/requirements.txt /build/requirements.txt
+RUN pip install --no-cache-dir -r /build/requirements.txt
+
+# -----------------------------------------------------------------------------
+# Stage 2: Runtime stage (lean, non-root)
+# -----------------------------------------------------------------------------
+FROM python:3.12-slim AS runtime
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PATH="/opt/venv/bin:$PATH"
 
 WORKDIR /app
 
@@ -14,9 +34,7 @@ RUN apt-get update \
     && groupadd --gid 10001 appuser \
     && useradd --uid 10001 --gid 10001 --shell /usr/sbin/nologin --create-home appuser
 
-# Install dependencies first for layer caching
-COPY backend/requirements.txt /app/backend/requirements.txt
-RUN pip install --no-cache-dir -r /app/backend/requirements.txt
+COPY --from=builder /opt/venv /opt/venv
 
 # Copy application code, frontend assets, SDK plugins, templates & packager
 COPY backend /app/backend

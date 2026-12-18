@@ -18,7 +18,7 @@ const crypto = require("crypto");
 const http = require("http");
 const https = require("https");
 
-const SDK_USER_AGENT = "tracebox-node/0.8.2";
+const SDK_USER_AGENT = "tracebox-node/0.9.1";
 const REDACTED = "[REDACTED]";
 const SENSITIVE_KEY_RE = /(password|passwd|pwd|secret|token|authorization|cookie|api_?key|private_?key|access_?key|client_?secret|dsn)/i;
 const MAX_DEDUP_ENTRIES = 500;
