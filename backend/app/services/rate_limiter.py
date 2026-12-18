@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import logging
 import time
 from collections import defaultdict, deque
 
 from app.services.redis_store import get_redis
+
+logger = logging.getLogger("tracebox.rate_limiter")
 
 # Atomic Redis INCR + EXPIRE Lua script so keys can never be stranded without a TTL
 _REDIS_INCR_EXPIRE_LUA = """
@@ -68,8 +71,8 @@ class SlidingWindowRateLimiter:
                 if count > limit_rpm:
                     return False, max(1, ttl)
                 return True, 0
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Redis rate limiter fallback to memory: %s", exc)
         return self.allow(key_id, limit_rpm)
 
     def reset(self) -> None:

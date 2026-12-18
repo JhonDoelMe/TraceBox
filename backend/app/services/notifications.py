@@ -136,8 +136,8 @@ async def _should_notify(event_type: str, level: str, issue_id: int) -> bool:
                 rkey = f"tracebox:notify_cd:{issue_id}:{event_type}"
                 acquired = await redis_client.set(rkey, "1", ex=cooldown, nx=True)
                 return bool(acquired)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Redis notify cooldown fallback to memory: %s", exc)
 
         key = (issue_id, event_type)
         now_m = time.monotonic()

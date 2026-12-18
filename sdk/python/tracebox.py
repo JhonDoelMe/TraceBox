@@ -763,7 +763,7 @@ def capture_exception(
     if _enqueue_or_buffer(payload, dedup_key=dedup_key):
         try:
             setattr(exc, "_tracebox_event_id", event_id)
-        except Exception:
+        except Exception:  # noqa: S110 — SDK invariant: never raise into host app
             pass
         return event_id
     return None
@@ -947,7 +947,7 @@ class TraceBoxLoggingHandler(logging.Handler):
                     stacktrace=loc_frame,
                     fingerprint=["log", record.name[:64], culprit[:120], fp_msg],
                 )
-        except Exception:
+        except Exception:  # noqa: S110 — SDK invariant: never crash host logging
             # Never crash host logging
             pass
         finally:

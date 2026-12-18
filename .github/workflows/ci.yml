@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-quality-and-tests:
+    name: Backend Quality, Security & Pytest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: |
+            backend/requirements.txt
+            backend/requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements-dev.txt ruff pip-audit
+          pip check
+
+      - name: Run static quality gate (ruff critical rules)
+        run: ruff check backend/app sdk/python --select F401,F821,F811,ASYNC230,S110,S112
+
+      - name: Run dependency vulnerability audit (pip-audit)
+        run: pip-audit -r backend/requirements.txt --desc off
+
+      - name: Verify Alembic round-trip on temp SQLite DB
+        working-directory: backend
+        env:
+          DATABASE_URL: sqlite+aiosqlite:///./ci_alembic_test.db
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+          rm -f ci_alembic_test.db
+
+      - name: Run pytest suite
+        working-directory: backend
+        run: pytest -v --tb=short
+
+  frontend-sdk-and-hygiene:
+    name: Frontend, SDK Syntax & Secret Hygiene
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate JS syntax (frontend & SDKs)
+        run: |
+          for f in frontend/sw.js frontend/js/*.js sdk/js/*.js sdk/node/*.js; do
+            echo "Checking $f"
+            node --check "$f"
+          done
+
+      - name: Check for accidental committed secrets or .env
+        run: |
+          BAD="$(git ls-files | grep -E '(^\.env($|\.)|\.pem$|\.key$|\.jks$|\.keystore$)' | grep -v '\.example$' || true)"
+          if [ -n "$BAD" ]; then
+            echo "ERROR: Sensitive file(s) tracked in git:"
+            echo "$BAD"
+            exit 1
+          fi
+          echo "Tracked files hygiene OK"

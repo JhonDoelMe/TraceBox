@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
@@ -8,6 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import LoginAttempt, RevokedToken
 from app.services.redis_store import get_redis
+
+logger = logging.getLogger("tracebox.auth_security")
 
 LOGIN_WINDOW_SECONDS = 900       # 15 min
 LOGIN_IP_MAX_ATTEMPTS = 10       # per IP+username
@@ -97,8 +100,8 @@ async def revoke_token(db: AsyncSession, jti: str, expires_at: datetime) -> None
         ttl = max(60, int((exp_utc - datetime.now(timezone.utc)).total_seconds()))
         try:
             await redis_client.setex(f"tracebox:revoked:{jti}", ttl, "1")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Redis token revocation cache failed: %s", exc)
 
 
 async def is_token_revoked(db: AsyncSession, jti: str | None) -> bool:
@@ -109,8 +112,8 @@ async def is_token_revoked(db: AsyncSession, jti: str | None) -> bool:
         try:
             if await redis_client.exists(f"tracebox:revoked:{jti}"):
                 return True
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Redis token revocation lookup failed: %s", exc)
     row = (
         await db.execute(select(RevokedToken.jti).where(RevokedToken.jti == jti))
     ).scalar_one_or_none()

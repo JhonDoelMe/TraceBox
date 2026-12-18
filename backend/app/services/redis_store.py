@@ -36,8 +36,8 @@ async def close_redis() -> None:
     if _redis_client is not None:
         try:
             await _redis_client.aclose()
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Redis close error ignored: %s", exc)
     _redis_client = None
     _redis_status = "disabled"
 
