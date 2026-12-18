@@ -402,17 +402,87 @@
     });
 
     await loadProjects();
-    switchTab("issues");
     startNotifPolling();
     refreshPushUi();
-    handleIssueHashDeepLink();
+    applyInitialRouteFromHash();
   }
 
-  function handleIssueHashDeepLink() {
-    const m = String(window.location.hash || "").match(/^#issue-(\d+)$/);
-    if (m) {
-      openIssueDetail(Number(m[1]));
+  function buildRouteHash(route) {
+    if (!route) return "#issues";
+    if (route.issueId) return `#issue-${route.issueId}`;
+    if (route.tab === "settings" && route.subtab && route.subtab !== "general") {
+      return `#settings/${route.subtab}`;
     }
+    return `#${route.tab || "issues"}`;
+  }
+
+  function syncHistory(route, mode = "push") {
+    if (!window.history || typeof window.history.pushState !== "function") return;
+    const normalized = {
+      tab: route.tab || "issues",
+      subtab: route.tab === "settings" ? (route.subtab || "general") : null,
+      issueId: route.issueId ? Number(route.issueId) : null,
+    };
+    const nextHash = buildRouteHash(normalized);
+    const cur = window.history.state;
+    const isSame =
+      cur &&
+      cur.tab === normalized.tab &&
+      (cur.subtab || null) === normalized.subtab &&
+      (cur.issueId || null) === normalized.issueId &&
+      window.location.hash === nextHash;
+
+    if (mode === "replace") {
+      window.history.replaceState(normalized, "", nextHash);
+    } else if (!isSame) {
+      window.history.pushState(normalized, "", nextHash);
+    }
+  }
+
+  function parseRouteHash(rawHash) {
+    const h = String(rawHash || "").replace(/^#/, "").trim();
+    const issueMatch = h.match(/^issue-(\d+)$/);
+    if (issueMatch) {
+      return { tab: "issues", subtab: null, issueId: Number(issueMatch[1]) };
+    }
+    const settingsMatch = h.match(/^settings(?:\/([a-z-]+))?$/);
+    if (settingsMatch && state.user?.role === "admin") {
+      const allowedSubs = new Set(["general", "storage", "users", "audit"]);
+      const sub = settingsMatch[1] && allowedSubs.has(settingsMatch[1]) ? settingsMatch[1] : "general";
+      return { tab: "settings", subtab: sub, issueId: null };
+    }
+    const allowedTabs = new Set(["issues", "projects", "reports", "profile"]);
+    if (allowedTabs.has(h)) {
+      return { tab: h, subtab: null, issueId: null };
+    }
+    return { tab: "issues", subtab: null, issueId: null };
+  }
+
+  function applyRoute(route, opts = {}) {
+    const r = route || { tab: "issues", subtab: null, issueId: null };
+    if (r.issueId) {
+      openIssueDetail(r.issueId, { pushHistory: false });
+      return;
+    }
+    const targetTab = r.tab === "settings" && state.user?.role !== "admin" ? "issues" : (r.tab || "issues");
+    switchTab(targetTab, { pushHistory: false });
+    if (targetTab === "settings" && r.subtab) {
+      switchSettingsSubTab(r.subtab, { pushHistory: false });
+    }
+    if (opts.replaceHistory) {
+      syncHistory({ tab: targetTab, subtab: targetTab === "settings" ? (r.subtab || "general") : null, issueId: null }, "replace");
+    }
+  }
+
+  function applyInitialRouteFromHash() {
+    const parsed = parseRouteHash(window.location.hash);
+    if (parsed.issueId) {
+      // Seed #issues below deep-linked issue so Back returns to the issues list instead of closing the tab
+      syncHistory({ tab: "issues", subtab: null, issueId: null }, "replace");
+      openIssueDetail(parsed.issueId, { pushHistory: true });
+      return;
+    }
+    applyRoute(parsed, { replaceHistory: true });
   }
 
   async function boot() {
@@ -437,20 +507,26 @@
     }
   }
 
-  function switchSettingsSubTab(subName) {
+  function switchSettingsSubTab(subName, opts = {}) {
+    state.activeSettingsSubTab = subName;
     document.querySelectorAll("#settingsSubTabs [data-subtab]").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.subtab === subName);
     });
     document.querySelectorAll(".settings-subpanel").forEach((panel) => {
       panel.classList.toggle("hidden", panel.id !== `subtab-${subName}`);
     });
+    if (opts.pushHistory !== false) {
+      syncHistory({ tab: "settings", subtab: subName, issueId: null }, opts.replaceHistory ? "replace" : "push");
+    }
     if (subName === "storage") loadSystemStatusOnly();
     if (subName === "users") loadUsers();
     if (subName === "audit") loadAuditLogOnly();
   }
 
-  function switchTab(tabName) {
+  function switchTab(tabName, opts = {}) {
     closeDrawer();
+    state.activeTab = tabName;
+    state.activeIssueId = null;
     document.querySelectorAll(".nav-tab, .drawer-item").forEach((btn) => {
       if (btn.dataset && btn.dataset.tab) {
         btn.classList.toggle("active", btn.dataset.tab === tabName);
@@ -462,6 +538,13 @@
     $("tabReports").classList.toggle("hidden", tabName !== "reports");
     $("tabSettings").classList.toggle("hidden", tabName !== "settings");
     $("tabProfile").classList.toggle("hidden", tabName !== "profile");
+
+    if (opts.pushHistory !== false) {
+      syncHistory(
+        { tab: tabName, subtab: tabName === "settings" ? (state.activeSettingsSubTab || "general") : null, issueId: null },
+        opts.replaceHistory ? "replace" : "push"
+      );
+    }
 
     if (tabName === "issues") {
       loadStats();
@@ -1320,12 +1403,13 @@
   }
 
   /* Issue Detail & Notes & Copy as cURL */
-  async function openIssueDetail(issueId) {
+  async function openIssueDetail(issueId, opts = {}) {
     const [detail, eventsResp, notes] = await Promise.all([
       api(`/api/v1/issues/${issueId}`),
       api(`/api/v1/issues/${issueId}/events?limit=50`),
       api(`/api/v1/issues/${issueId}/notes`),
     ]);
+    state.activeIssueId = Number(issueId);
     state.currentIssueDetail = detail;
     state.currentEventsList = eventsResp.items;
     state.currentEventIdx = 0;
@@ -1339,6 +1423,9 @@
     $("tabSettings").classList.add("hidden");
     $("tabProfile").classList.add("hidden");
     $("issueDetailView").classList.remove("hidden");
+    if (opts.pushHistory !== false) {
+      syncHistory({ tab: state.activeTab || "issues", subtab: null, issueId: Number(issueId) }, opts.replaceHistory ? "replace" : "push");
+    }
     renderIssueDetail();
     renderIssueNotes();
   }
@@ -1964,10 +2051,20 @@
     });
 
     $("backToIssuesBtn").addEventListener("click", () => {
-      $("issueDetailView").classList.add("hidden");
-      $("tabIssues").classList.remove("hidden");
-      loadStats();
-      loadIssues();
+      if (window.history && window.history.state && window.history.state.issueId) {
+        window.history.back();
+        return;
+      }
+      switchTab("issues");
+    });
+
+    window.addEventListener("popstate", (ev) => {
+      if (!state.user) return;
+      closeDrawer();
+      const target = ev.state && (ev.state.tab || ev.state.issueId)
+        ? ev.state
+        : parseRouteHash(window.location.hash);
+      applyRoute(target);
     });
 
     async function setIssueStatus(newStatus, resolvedInRelease = null) {

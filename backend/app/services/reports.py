@@ -319,7 +319,7 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
     )
     kpi = report_data["kpi"]
     cards = [
-        ("Всього Issues", str(kpi["total_issues"])),
+        ("Усього помилок", str(kpi["total_issues"])),
         ("Відкриті", str(kpi["unresolved"])),
         ("Вирішені", str(kpi["resolved"])),
         ("Регресії", str(kpi["regressions"])),
@@ -367,7 +367,14 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
         ("Середовища", report_data["by_environment"]),
         ("Релізи", report_data["by_release"]),
     ):
-        pdf.multi_cell(190, 5.2, _safe_text(f"• {lbl}: {_fmt_map(dct)}", has_unicode, 240))
+        pdf.set_x(10)
+        pdf.multi_cell(
+            190,
+            5.2,
+            _safe_text(f"• {lbl}: {_fmt_map(dct)}", has_unicode, 240),
+            new_x=XPos.LMARGIN,
+            new_y=YPos.NEXT,
+        )
 
     pdf.ln(3)
 
@@ -377,7 +384,7 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
     pdf.cell(
         0,
         7,
-        _safe_text(f"3. Детальний перелік Issues (показано до 30 з {kpi['total_issues']})", has_unicode),
+        _safe_text(f"3. Детальний перелік помилок (показано до 30 з {kpi['total_issues']})", has_unicode),
         new_x=XPos.LMARGIN,
         new_y=YPos.NEXT,
     )
@@ -396,7 +403,7 @@ def render_report_pdf(report_data: dict[str, Any], *, generated_by: str) -> tupl
     else:
         # Table header
         col_w = [12, 26, 74, 16, 22, 16, 24]
-        headers = ["ID", "Проєкт", "Заголовок / Culprit", "Рівень", "Статус", "Події", "Остання"]
+        headers = ["ID", "Проєкт", "Заголовок / Джерело", "Рівень", "Статус", "Події", "Остання"]
         pdf.set_fill_color(30, 41, 59)
         pdf.set_text_color(248, 250, 252)
         pdf.set_font(font_family, "B", 8)
