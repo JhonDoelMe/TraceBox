@@ -5,6 +5,21 @@
 
 ---
 
+## [0.9.2] - 2026-12-18
+
+### Security & Production Hardening
+- **Оновлення залежностей та закриття 9 CVE (`backend/requirements.txt`):** `cryptography>=50.0.0,<52.0.0` (`51.0.1`, виправлено `PYSEC-2026-3552`, `PYSEC-2026-3553`, `PYSEC-2026-3554`, `GHSA-537c-gmf6-5ccf`) і `pytest>=9.0.3,<10.0.0` (`9.2.0`, виправлено `PYSEC-2026-1845`).
+- **Розділення prod та dev-залежностей (`backend/requirements-dev.txt`):** тестові пакети (`pytest`, `pytest-asyncio`) винесено з продакшн `requirements.txt`, щоб образ контейнера залишався мінімальним.
+- **Multi-stage `Dockerfile`:** виділено етап `builder` (`/opt/venv`) та компактний non-root `runtime` (`appuser`, `HEALTHCHECK`, DejaVu-шрифти).
+
+### Added & Improved — Quality Gates, CI & Observability
+- **GitHub Actions CI (`.github/workflows/ci.yml`):** додано автоматичний пайплайн (`permissions: contents: read`, `ruff` критичні правила `F401,F821,F811,ASYNC230,S110,S112`, `pip-audit`, Alembic round-trip на тимчасовій SQLite БД, `pytest`, `node --check`, перевірка секретних файлів).
+- **Observability Redis-fallback (`S110`):** тихі `except Exception: pass` у `auth_security.py`, `notifications.py`, `rate_limiter.py` та `redis_store.py` замінено на `logger.debug(...)`; у Python SDK 2 точки позначено `# noqa: S110` (інваріант Zero-Exception).
+- **Чисті тести без попереджень:** оновлено `pytest-asyncio>=1.0.0,<2.0.0` (`1.5.0`) та задано `asyncio_default_fixture_loop_scope = "function"` у `backend/pyproject.toml` (**64/64 passed, 0 warnings**).
+- **Синхронізація версій і документації:** прибрано невикористаний імпорт `datetime` у `deps.py` (`F401`), оновлено `AGENTS.md`, `README.md`, `frontend/index.html`, `frontend/sw.js`, `webhooks.py` та всі 3 SDK User-Agent (`python`, `node`, `php`) до **`0.9.2`**.
+
+---
+
 ## [0.9.1] - 2026-12-18
 
 ### Added — Multi-Tenant Self-Service, Bulk AI Markdown Report & SPA Navigation
